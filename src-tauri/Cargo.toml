@@ -1,0 +1,28 @@
+[package]
+name = "chaos-launcher"
+version = "0.1.0"
+description = "ChaosLauncher — Minecraft & ChaosSMP Ecosystem Launcher"
+authors = ["ChaosSMP"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"] }
+sha1 = "0.10"
+sha2 = "0.10"
+zip = "2.2"
+fastnbt = "2.4"
+directories = "5.0"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
