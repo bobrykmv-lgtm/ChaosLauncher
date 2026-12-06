@@ -26,37 +26,58 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
-      - name: Build icon.png and icon.ico via Node.js
+      - name: Build icon.png and icon.ico from source-icon.jpg
         shell: pwsh
         run: |
-          npm install --no-save pngjs to-ico
-          node -e '
+          npm install --no-save to-ico
+
+          @'
           const fs = require("fs");
-          const { toIco } = require("to-ico");
+          const path = require("path");
           const { execSync } = require("child_process");
+          const toIco = require("to-ico");
 
           async function run() {
-            const inputPath = "src-tauri/icons/source-icon.jpg";
-            const outDir = "src-tauri/icons";
-            fs.mkdirSync(outDir, { recursive: true });
+            const iconsDir = path.resolve("src-tauri/icons");
+            const sourcePath = path.join(iconsDir, "source-icon.jpg");
+            const tempPng = path.join(iconsDir, "_temp-256.png");
+            const outPng = path.join(iconsDir, "icon.png");
+            const outIco = path.join(iconsDir, "icon.ico");
 
-            const tempPng = "src-tauri/icons/_temp.png";
-            execSync(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Drawing; $img = [System.Drawing.Image]::FromFile((Resolve-Path '\''${inputPath}'\'')); $bmp = New-Object System.Drawing.Bitmap(256, 256); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; $g.DrawImage($img, 0, 0, 256, 256); $bmp.Save((Join-Path (Resolve-Path '\''${outDir}'\'') '\''_temp.png'\''), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); $img.Dispose()"`);
+            fs.mkdirSync(iconsDir, { recursive: true });
 
-            const pngData = fs.readFileSync(tempPng);
-            fs.writeFileSync(`${outDir}/icon.png`, pngData);
+            const psCmd = [
+              "Add-Type -AssemblyName System.Drawing;",
+              `$src = [System.Drawing.Image]::FromFile('${sourcePath.replace(/'/g, "''")}');`,
+              "$bmp = New-Object System.Drawing.Bitmap(256, 256);",
+              "$g = [System.Drawing.Graphics]::FromImage($bmp);",
+              "$g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic;",
+              "$g.DrawImage($src, 0, 0, 256, 256);",
+              `$bmp.Save('${tempPng.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png);`,
+              "$g.Dispose(); $bmp.Dispose(); $src.Dispose();"
+            ].join(" ");
 
-            const icoBuf = await toIco([pngData], { sizes: [16, 32, 48, 256] });
-            fs.writeFileSync(`${outDir}/icon.ico`, icoBuf);
+            execSync(`powershell -NoProfile -Command "${psCmd}"`, { stdio: "inherit" });
 
-            fs.unlinkSync(tempPng);
+            const pngBuf = fs.readFileSync(tempPng);
+            fs.writeFileSync(outPng, pngBuf);
+
+            const icoBuf = await toIco([pngBuf], { sizes: [16, 32, 48, 256] });
+            fs.writeFileSync(outIco, icoBuf);
+
+            if (fs.existsSync(tempPng)) {
+              fs.unlinkSync(tempPng);
+            }
           }
 
           run().catch((err) => {
             console.error(err);
             process.exit(1);
           });
-          '
+          '@ | Set-Content -Path "make-icons.cjs" -Encoding utf8
+
+          node make-icons.cjs
+          Remove-Item "make-icons.cjs" -ErrorAction SilentlyContinue
 
       - name: Typecheck frontend
         run: npx tsc --noEmit
