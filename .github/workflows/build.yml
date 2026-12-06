@@ -23,44 +23,16 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Ensure valid placeholder icon.png
+      - name: Build icon.png and icon.ico from source-icon.jpg
         shell: pwsh
         run: |
-          node -e '
-          const fs = require("fs");
-          const zlib = require("zlib");
-          const crcTable = (() => {
-            const t = new Uint32Array(256);
-            for (let n = 0; n < 256; n++) {
-              let c = n;
-              for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-              t[n] = c >>> 0;
-            }
-            return t;
-          })();
-          const crc32 = (buf) => {
-            let c = 0xffffffff;
-            for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-            return (c ^ 0xffffffff) >>> 0;
-          };
-          const chunk = (type, data) => {
-            const t = Buffer.from(type, "ascii");
-            const len = Buffer.alloc(4);
-            len.writeUInt32BE(data.length, 0);
-            const crc = Buffer.alloc(4);
-            crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
-            return Buffer.concat([len, t, data, crc]);
-          };
-          const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-          const ihdr = Buffer.alloc(13);
-          ihdr.writeUInt32BE(1, 0);
-          ihdr.writeUInt32BE(1, 4);
-          ihdr[8] = 8;
-          ihdr[9] = 6;
-          const idat = chunk("IDAT", zlib.deflateSync(Buffer.from([0, 245, 158, 11, 255])));
-          const png = Buffer.concat([sig, chunk("IHDR", ihdr), idat, chunk("IEND", Buffer.alloc(0))]);
-          fs.mkdirSync("src-tauri/icons", { recursive: true });
-          fs.writeFileSync("src-tauri/icons/icon.png", png);
+          python -c '
+          from PIL import Image
+          import os
+          os.makedirs("src-tauri/icons", exist_ok=True)
+          img = Image.open("src-tauri/icons/source-icon.jpg").convert("RGBA")
+          img.resize((512, 512), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.png", format="PNG")
+          img.resize((256, 256), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
           '
 
       - name: Install frontend dependencies
@@ -107,43 +79,18 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - name: Ensure valid placeholder icon.png
+      - name: Install Pillow for icon conversion
+        run: python3 -m pip install --break-system-packages pillow
+
+      - name: Build icon.png and icon.ico from source-icon.jpg
         run: |
-          node -e '
-          const fs = require("fs");
-          const zlib = require("zlib");
-          const crcTable = (() => {
-            const t = new Uint32Array(256);
-            for (let n = 0; n < 256; n++) {
-              let c = n;
-              for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-              t[n] = c >>> 0;
-            }
-            return t;
-          })();
-          const crc32 = (buf) => {
-            let c = 0xffffffff;
-            for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-            return (c ^ 0xffffffff) >>> 0;
-          };
-          const chunk = (type, data) => {
-            const t = Buffer.from(type, "ascii");
-            const len = Buffer.alloc(4);
-            len.writeUInt32BE(data.length, 0);
-            const crc = Buffer.alloc(4);
-            crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
-            return Buffer.concat([len, t, data, crc]);
-          };
-          const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-          const ihdr = Buffer.alloc(13);
-          ihdr.writeUInt32BE(1, 0);
-          ihdr.writeUInt32BE(1, 4);
-          ihdr[8] = 8;
-          ihdr[9] = 6;
-          const idat = chunk("IDAT", zlib.deflateSync(Buffer.from([0, 245, 158, 11, 255])));
-          const png = Buffer.concat([sig, chunk("IHDR", ihdr), idat, chunk("IEND", Buffer.alloc(0))]);
-          fs.mkdirSync("src-tauri/icons", { recursive: true });
-          fs.writeFileSync("src-tauri/icons/icon.png", png);
+          python3 -c '
+          from PIL import Image
+          import os
+          os.makedirs("src-tauri/icons", exist_ok=True)
+          img = Image.open("src-tauri/icons/source-icon.jpg").convert("RGBA")
+          img.resize((512, 512), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.png", format="PNG")
+          img.resize((256, 256), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
           '
 
       - name: Install frontend dependencies
