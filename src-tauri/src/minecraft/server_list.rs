@@ -25,7 +25,7 @@ pub fn ensure_chaossmp_in_servers_dat(
     game_dir: &Path,
     server_name: &str,
     server_address: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let target_address = if server_address.trim().is_empty() {
         "chaossmpgood.mcsh.gg"
     } else {
@@ -40,10 +40,9 @@ pub fn ensure_chaossmp_in_servers_dat(
     fs::create_dir_all(game_dir)
         .map_err(|e| format!("Не вдалося створити каталог гри: {}", e))?;
 
-    // Мінімальний валідний NBT-файл servers.dat (TAG_Compound "" із пустим списком TAG_List "servers")
     let servers_dat = game_dir.join("servers.dat");
     if !servers_dat.exists() {
-        let empty_nbt_servers_dat: [u8; 16] = [
+        let empty_nbt_servers_dat: [u8; 19] = [
             0x0A, 0x00, 0x00, // TAG_Compound ""
             0x09, 0x00, 0x07, b's', b'e', b'r', b'v', b'e', b'r', b's', // TAG_List "servers"
             0x0A, // елементи типу TAG_Compound
@@ -76,10 +75,10 @@ pub fn ensure_chaossmp_in_servers_dat(
     fs::write(&servers_json, serialized)
         .map_err(|e| format!("Не вдалося записати список серверів: {}", e))?;
 
-    Ok(())
+    Ok(true)
 }
 
-pub fn sync_chaossmp_server(address: &str, name: &str, game_dir: &str) -> Result<(), String> {
+pub fn sync_chaossmp_server(address: &str, name: &str, game_dir: &str) -> Result<bool, String> {
     let dir = resolve_game_dir(game_dir);
     ensure_chaossmp_in_servers_dat(&dir, name, address)
 }
