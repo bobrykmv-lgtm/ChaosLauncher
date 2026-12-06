@@ -19,7 +19,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: "npm"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -39,7 +38,7 @@ jobs:
             librsvg2-dev
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: npm install
 
       - name: Typecheck frontend
         run: npx tsc --noEmit
@@ -47,7 +46,7 @@ jobs:
       - name: Build Tauri application
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v0.1.0
           releaseName: "ChaosLauncher v0.1.0"
