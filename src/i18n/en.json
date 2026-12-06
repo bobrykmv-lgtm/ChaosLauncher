@@ -1,0 +1,46 @@
+{
+  "app": {
+    "title": "ChaosLauncher",
+    "subtitle": "Minecraft & ChaosSMP Ecosystem"
+  },
+  "nav": {
+    "home": "Home",
+    "chaossmp": "ChaosSMP",
+    "mods": "Mods & Packs",
+    "java": "Java",
+    "settings": "Settings"
+  },
+  "home": {
+    "userLabel": "Player",
+    "versionLabel": "Game version",
+    "javaLabel": "Java",
+    "javaAuto": "Auto-select for version",
+    "statsTitle": "User Statistics",
+    "statsUnavailable": "Statistics will appear once the telemetry server is connected",
+    "newsTitle": "News & Announcements",
+    "newsEmpty": "Announcements update from project releases",
+    "quickMods": "Open mods & repair",
+    "quickSettings": "Profile settings"
+  },
+  "chaossmp": {
+    "title": "ChaosSMP",
+    "addressLabel": "Server address",
+    "versionLabel": "Version",
+    "statusUnavailable": "Status and player count reflect live server data",
+    "copyIp": "Copy IP",
+    "copied": "IP copied",
+    "connect": "Launch & Connect"
+  },
+  "actions": {
+    "play": "PLAY",
+    "repair": "Проверить и восстановить сборку"
+  },
+  "settings": {
+    "language": "Interface language",
+    "theme": "Appearance theme",
+    "themeDark": "Chaos Dark",
+    "themeMidnight": "Midnight Slate",
+    "ram": "Allocated RAM (MB)",
+    "telemetry": "Anonymous usage statistics"
+  }
+}
