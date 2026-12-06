@@ -7,13 +7,13 @@ use std::process::Command;
 #[serde(rename_all = "camelCase")]
 pub struct JavaRuntimeEntry {
     pub version: String,
-    pub major: u32,
+    pub major: u8,
     pub path: String,
     pub installed: bool,
     pub source: String,
 }
 
-fn candidate_majors() -> [u32; 4] {
+fn candidate_majors() -> [u8; 4] {
     [8, 17, 21, 25]
 }
 
@@ -52,7 +52,7 @@ fn query_java_version(bin_path: &PathBuf) -> Option<String> {
     None
 }
 
-fn parse_major_from_version(ver: &str) -> u32 {
+fn parse_major_from_version(ver: &str) -> u8 {
     let trimmed = ver.trim();
     if let Some(rest) = trimmed.strip_prefix("1.") {
         rest.split('.').next().and_then(|s| s.parse().ok()).unwrap_or(8)
@@ -65,7 +65,24 @@ fn parse_major_from_version(ver: &str) -> u32 {
     }
 }
 
-pub fn list_java_runtimes() -> Vec<JavaRuntimeEntry> {
+fn which_java(bin: &PathBuf) -> Option<String> {
+    let cmd = if cfg!(target_os = "windows") {
+        "where"
+    } else {
+        "which"
+    };
+    let out = Command::new(cmd).arg(bin).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .next()
+        .map(|l| l.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub async fn list_java_runtimes() -> Vec<JavaRuntimeEntry> {
     let mut entries = Vec::new();
     let java_root = launcher_java_dir();
 
@@ -117,22 +134,8 @@ pub fn list_java_runtimes() -> Vec<JavaRuntimeEntry> {
     entries
 }
 
-fn which_java(bin: &PathBuf) -> Option<String> {
-    let cmd = if cfg!(target_os = "windows") {
-        "where"
-    } else {
-        "which"
-    };
-    let out = Command::new(cmd).arg(bin).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines().next().map(|l| l.trim().to_string()).filter(|s| !s.is_empty())
-}
-
-pub async fn ensure_java_runtime(major: u32) -> Result<JavaRuntimeEntry, String> {
-    let existing = list_java_runtimes();
+pub async fn ensure_java_runtime(major: u8) -> Result<JavaRuntimeEntry, String> {
+    let existing = list_java_runtimes().await;
     if let Some(found) = existing.into_iter().find(|e| e.major == major && e.installed) {
         return Ok(found);
     }
