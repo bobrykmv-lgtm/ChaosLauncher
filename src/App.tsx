@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLauncherState } from "./hooks/useLauncherState";
 import type { ModLoaderType, TabId, ThemeId, VersionCategory } from "./types/launcher";
 
