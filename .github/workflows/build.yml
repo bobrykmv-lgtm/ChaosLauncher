@@ -23,20 +23,40 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build icon.png and icon.ico from source-icon.jpg
-        shell: pwsh
-        run: |
-          python -c '
-          from PIL import Image
-          import os
-          os.makedirs("src-tauri/icons", exist_ok=True)
-          img = Image.open("src-tauri/icons/source-icon.jpg").convert("RGBA")
-          img.resize((512, 512), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.png", format="PNG")
-          img.resize((256, 256), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
-          '
-
       - name: Install frontend dependencies
         run: npm install
+
+      - name: Build icon.png and icon.ico via Node.js
+        shell: pwsh
+        run: |
+          npm install --no-save pngjs to-ico
+          node -e '
+          const fs = require("fs");
+          const { toIco } = require("to-ico");
+          const { execSync } = require("child_process");
+
+          async function run() {
+            const inputPath = "src-tauri/icons/source-icon.jpg";
+            const outDir = "src-tauri/icons";
+            fs.mkdirSync(outDir, { recursive: true });
+
+            const tempPng = "src-tauri/icons/_temp.png";
+            execSync(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Drawing; $img = [System.Drawing.Image]::FromFile((Resolve-Path '\''${inputPath}'\'')); $bmp = New-Object System.Drawing.Bitmap(256, 256); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; $g.DrawImage($img, 0, 0, 256, 256); $bmp.Save((Join-Path (Resolve-Path '\''${outDir}'\'') '\''_temp.png'\''), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); $img.Dispose()"`);
+
+            const pngData = fs.readFileSync(tempPng);
+            fs.writeFileSync(`${outDir}/icon.png`, pngData);
+
+            const icoBuf = await toIco([pngData], { sizes: [16, 32, 48, 256] });
+            fs.writeFileSync(`${outDir}/icon.ico`, icoBuf);
+
+            fs.unlinkSync(tempPng);
+          }
+
+          run().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          '
 
       - name: Typecheck frontend
         run: npx tsc --noEmit
@@ -49,61 +69,3 @@ jobs:
         with:
           name: ChaosLauncher-windows-exe
           path: src-tauri/target/release/chaos-launcher.exe
-
-  build-linux:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Linux Tauri system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
-
-      - name: Install Pillow for icon conversion
-        run: python3 -m pip install --break-system-packages pillow
-
-      - name: Build icon.png and icon.ico from source-icon.jpg
-        run: |
-          python3 -c '
-          from PIL import Image
-          import os
-          os.makedirs("src-tauri/icons", exist_ok=True)
-          img = Image.open("src-tauri/icons/source-icon.jpg").convert("RGBA")
-          img.resize((512, 512), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.png", format="PNG")
-          img.resize((256, 256), Image.Resampling.LANCZOS).save("src-tauri/icons/icon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
-          '
-
-      - name: Install frontend dependencies
-        run: npm install
-
-      - name: Typecheck frontend
-        run: npx tsc --noEmit
-
-      - name: Build Tauri binary
-        run: npm run tauri build -- --no-bundle
-
-      - name: Upload ChaosLauncher Linux binary artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ChaosLauncher-linux-binary
-          path: src-tauri/target/release/chaos-launcher
