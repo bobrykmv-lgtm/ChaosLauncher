@@ -43,13 +43,5 @@ jobs:
       - name: Typecheck frontend
         run: npx tsc --noEmit
 
-      - name: Build Tauri application
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: v0.1.0
-          releaseName: "ChaosLauncher v0.1.0"
-          releaseBody: "Automated ChaosLauncher build for ChaosSMP"
-          releaseDraft: true
-          prerelease: true
+      - name: Build Tauri binary
+        run: npm run tauri build -- --no-bundle
