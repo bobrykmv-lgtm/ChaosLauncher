@@ -1,27 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getTranslations, isSupportedLocale, type SupportedLocale } from "../i18n";
 import {
-  getDefaultGameDir,
-  getJavaRuntimes,
-  getMinecraftVersions,
-  installOrSelectJava,
-  launchMinecraft,
-  mapVersionCategory,
-  prepareMinecraftVersion,
-  repairMinecraft,
-  syncChaosSmpServer,
-  type JavaRuntimeDto,
-  type ManifestVersionDto,
-  type RepairReportDto,
+  launcherApi,
+  type JavaRuntimeEntry,
+  type RepairReport,
 } from "../services/launcherApi";
 import type {
   ChaosLauncherConfig,
   MinecraftVersionItem,
+  TabId,
 } from "../types/launcher";
 
-const STORAGE_KEY = "chaos_launcher_config_v1";
-
-const DEFAULT_CONFIG: ChaosLauncherConfig = {
+export const DEFAULT_CONFIG: ChaosLauncherConfig = {
   launcher: {
     name: "Player",
     language: "uk",
@@ -32,7 +22,7 @@ const DEFAULT_CONFIG: ChaosLauncherConfig = {
     telemetryEnabled: false,
   },
   minecraft: {
-    selectedVersion: "1.21.11",
+    selectedVersion: "1.21.4",
     versionType: "release",
     modLoader: "vanilla",
     allocatedRamMb: 4096,
@@ -41,7 +31,7 @@ const DEFAULT_CONFIG: ChaosLauncherConfig = {
       height: 720,
       fullscreen: false,
     },
-    jvmArgs: "-XX:+UseG1GC -XX:+ParallelRefProcEnabled",
+    jvmArgs: "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC",
     gameArgs: "",
     gameDir: "",
     selectedJavaVersion: "21",
@@ -49,269 +39,209 @@ const DEFAULT_CONFIG: ChaosLauncherConfig = {
   chaosSmp: {
     name: "ChaosSMP",
     address: "chaossmpgood.mcsh.gg",
-    version: "1.21.11",
+    version: "1.21.4",
     autoAddToServerList: true,
   },
 };
 
-function inferRecommendedJava(versionId: string, manifestMajor?: number): 8 | 17 | 21 | 25 {
-  if (manifestMajor === 8 || manifestMajor === 17 || manifestMajor === 21 || manifestMajor === 25) {
-    return manifestMajor;
-  }
-  const parts = versionId.split(".").map((n) => Number.parseInt(n, 10));
-  if (parts.length >= 2 && parts[0] === 1) {
-    const minor = parts[1];
-    const patch = parts[2] ?? 0;
-    if (minor >= 21 && patch >= 5) return 25;
-    if (minor >= 21) return 21;
-    if (minor >= 18) return 17;
-  }
-  return 8;
-}
-
-function loadSavedConfig(): ChaosLauncherConfig {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_CONFIG;
-    const parsed = JSON.parse(raw) as Partial<ChaosLauncherConfig>;
-    const lang: SupportedLocale =
-      parsed.launcher?.language && isSupportedLocale(parsed.launcher.language)
-        ? parsed.launcher.language
-        : DEFAULT_CONFIG.launcher.language;
-
-    return {
-      launcher: {
-        ...DEFAULT_CONFIG.launcher,
-        ...parsed.launcher,
-        language: lang,
-      },
-      minecraft: {
-        ...DEFAULT_CONFIG.minecraft,
-        ...parsed.minecraft,
-        resolution: {
-          ...DEFAULT_CONFIG.minecraft.resolution,
-          ...parsed.minecraft?.resolution,
-        },
-      },
-      chaosSmp: {
-        ...DEFAULT_CONFIG.chaosSmp,
-        ...parsed.chaosSmp,
-      },
-    };
-  } catch {
-    return DEFAULT_CONFIG;
-  }
-}
-
 export function useLauncherState() {
-  const [config, setConfig] = useState<ChaosLauncherConfig>(() => loadSavedConfig());
+  const [activeTab, setActiveTab] = useState<TabId>("home");
+  const [config, setConfig] = useState<ChaosLauncherConfig>(DEFAULT_CONFIG);
   const [versions, setVersions] = useState<MinecraftVersionItem[]>([]);
-  const [javaRuntimes, setJavaRuntimes] = useState<JavaRuntimeDto[]>([]);
-  const [isLoadingMeta, setIsLoadingMeta] = useState(false);
-  const [isBusy, setIsBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string>("");
-  const [errorMessage, setErrorMessage] = useState<string>("");
-  const [lastRepairReport, setLastRepairReport] = useState<RepairReportDto | null>(null);
-  const [activeGamePid, setActiveGamePid] = useState<number | null>(null);
+  const [javaRuntimes, setJavaRuntimes] = useState<JavaRuntimeEntry[]>([]);
+  const [statusMessage, setStatusMessage] = useState<string>("Готово до роботи");
+  const [activePid, setActivePid] = useState<number | null>(null);
+  const [isLaunching, setIsLaunching] = useState<boolean>(false);
+  const [isBusy, setIsBusy] = useState<boolean>(false);
+  const [repairReport, setRepairReport] = useState<RepairReport | null>(null);
 
-  const t = useMemo(() => getTranslations(config.launcher.language), [config.launcher.language]);
+  const locale: SupportedLocale = isSupportedLocale(config.launcher.language)
+    ? config.launcher.language
+    : "uk";
 
-  useEffect(() => {
+  const t = useMemo(() => getTranslations(locale), [locale]);
+
+  const persistConfig = useCallback(async (nextConfig: ChaosLauncherConfig) => {
+    setConfig(nextConfig);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      await launcherApi.saveConfig(nextConfig);
     } catch {
-      // Ігноруємо помилки квоти сховища
+      // Працюємо локально, якщо команда ще не зареєстрована
     }
-  }, [config]);
+  }, []);
 
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", config.launcher.theme);
-    document.documentElement.classList.toggle("no-animations", !config.launcher.animations);
-  }, [config.launcher.theme, config.launcher.animations]);
-
-  const refreshEnvironment = useCallback(async () => {
-    setIsLoadingMeta(true);
-    setErrorMessage("");
-    try {
-      const [defaultDir, rawVersions, runtimes] = await Promise.all([
-        getDefaultGameDir().catch(() => config.minecraft.gameDir),
-        getMinecraftVersions().catch((): ManifestVersionDto[] => []),
-        getJavaRuntimes().catch((): JavaRuntimeDto[] => []),
-      ]);
-
-      setConfig((prev) => ({
-        ...prev,
-        minecraft: {
-          ...prev.minecraft,
-          gameDir: prev.minecraft.gameDir || defaultDir,
-        },
-      }));
-
-      if (rawVersions.length > 0) {
-        const mapped: MinecraftVersionItem[] = rawVersions.map((v) => ({
-          id: v.id,
-          category: mapVersionCategory(v.version_type),
-          releaseTime: v.release_time,
-          recommendedJava: inferRecommendedJava(v.id, v.java_version?.major_version),
-        }));
-        setVersions(mapped);
-      }
-
-      setJavaRuntimes(runtimes);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsLoadingMeta(false);
-    }
-  }, [config.minecraft.gameDir]);
-
-  useEffect(() => {
-    void refreshEnvironment();
-  }, [refreshEnvironment]);
-
-  const updateLauncherSettings = useCallback(
-    (patch: Partial<ChaosLauncherConfig["launcher"]>) => {
-      setConfig((prev) => ({
-        ...prev,
-        launcher: { ...prev.launcher, ...patch },
-      }));
-    },
-    []
-  );
-
-  const updateMinecraftSettings = useCallback(
-    (patch: Partial<ChaosLauncherConfig["minecraft"]>) => {
-      setConfig((prev) => ({
-        ...prev,
-        minecraft: { ...prev.minecraft, ...patch },
-      }));
-    },
-    []
-  );
-
-  const updateChaosSmpSettings = useCallback(
-    (patch: Partial<ChaosLauncherConfig["chaosSmp"]>) => {
-      setConfig((prev) => ({
-        ...prev,
-        chaosSmp: { ...prev.chaosSmp, ...patch },
-      }));
-    },
-    []
-  );
-
-  const syncChaosSmp = useCallback(async () => {
+  const refreshVersions = useCallback(async () => {
     setIsBusy(true);
-    setErrorMessage("");
     try {
-      const updated = await syncChaosSmpServer(config.minecraft.gameDir || undefined);
+      const list = await launcherApi.fetchVersions();
+      setVersions(list);
+      setStatusMessage(`Завантажено версій: ${list.length}`);
+    } catch (err) {
       setStatusMessage(
-        updated
-          ? `Сервер ${config.chaosSmp.name} (${config.chaosSmp.address}) додано до servers.dat`
-          : `Сервер ${config.chaosSmp.name} (${config.chaosSmp.address}) уже є у servers.dat`
+        err instanceof Error ? err.message : "Не вдалося завантажити версії"
       );
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
       setIsBusy(false);
     }
-  }, [config.chaosSmp.address, config.chaosSmp.name, config.minecraft.gameDir]);
+  }, []);
 
-  const repairBuild = useCallback(async () => {
+  const refreshJavaRuntimes = useCallback(async () => {
     setIsBusy(true);
-    setErrorMessage("");
     try {
-      const report = await repairMinecraft(
-        config.minecraft.selectedVersion,
-        config.chaosSmp.autoAddToServerList,
-        config.minecraft.gameDir || undefined
-      );
-      setLastRepairReport(report);
-      setStatusMessage(`Збірку ${report.version_id} перевірено та відновлено`);
+      const runtimes = await launcherApi.listJavaRuntimes();
+      setJavaRuntimes(runtimes);
+      setStatusMessage(`Знайдено Java runtime: ${runtimes.length}`);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setStatusMessage(
+        err instanceof Error ? err.message : "Не вдалося отримати список Java"
+      );
     } finally {
       setIsBusy(false);
     }
-  }, [
-    config.chaosSmp.autoAddToServerList,
-    config.minecraft.gameDir,
-    config.minecraft.selectedVersion,
-  ]);
+  }, []);
 
-  const launchGame = useCallback(async (directToChaosSmp = false) => {
+  const installJavaMajor = useCallback(async (major: number) => {
     setIsBusy(true);
-    setErrorMessage("");
+    setStatusMessage(`Встановлення Java ${major}...`);
     try {
-      const versionId = directToChaosSmp
-        ? config.chaosSmp.version
-        : config.minecraft.selectedVersion;
-
-      const prepared = await prepareMinecraftVersion(
-        versionId,
-        config.minecraft.gameDir || undefined
-      );
-
-      if (config.chaosSmp.autoAddToServerList || directToChaosSmp) {
-        await syncChaosSmpServer(config.minecraft.gameDir || undefined).catch(() => false);
-      }
-
-      const targetJavaMajor =
-        Number.parseInt(config.minecraft.selectedJavaVersion, 10) || prepared.recommended_java;
-
-      let runtime = javaRuntimes.find(
-        (r) => r.major_version === targetJavaMajor && r.installed
-      );
-
-      if (!runtime) {
-        runtime = await installOrSelectJava(targetJavaMajor);
-        setJavaRuntimes((prev) => {
-          const others = prev.filter((item) => item.major_version !== runtime!.major_version);
-          return [...others, runtime!].sort((a, b) => a.major_version - b.major_version);
-        });
-      }
-
-      const result = await launchMinecraft({
-        java_executable: runtime.executable_path,
-        game_dir: config.minecraft.gameDir,
-        client_jar_path: prepared.client_jar_path,
-        main_class: prepared.main_class,
-        player_name: config.launcher.name.trim() || "Player",
-        version_id: prepared.id,
-        allocated_ram_mb: config.minecraft.allocatedRamMb,
-        width: config.minecraft.resolution.width,
-        height: config.minecraft.resolution.height,
-        fullscreen: config.minecraft.resolution.fullscreen,
-        jvm_args: config.minecraft.jvmArgs,
-        game_args: config.minecraft.gameArgs,
-        quick_play_server: directToChaosSmp ? config.chaosSmp.address : null,
+      const entry = await launcherApi.ensureJavaRuntime(major);
+      setJavaRuntimes((prev) => {
+        const filtered = prev.filter((item) => item.major !== entry.major);
+        return [...filtered, entry].sort((a, b) => a.major - b.major);
       });
-
-      setActiveGamePid(result.pid);
-      setStatusMessage(`Minecraft ${result.version_id} запущено (PID: ${result.pid})`);
+      setStatusMessage(`Java ${entry.major} готова до використання`);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setStatusMessage(
+        err instanceof Error ? err.message : `Помилка встановлення Java ${major}`
+      );
     } finally {
       setIsBusy(false);
     }
-  }, [config, javaRuntimes]);
+  }, []);
+
+  const repairClient = useCallback(async () => {
+    setIsBusy(true);
+    setStatusMessage("Перевірка та відновлення клієнта...");
+    try {
+      const report = await launcherApi.repairGameClient(
+        config.minecraft.selectedVersion,
+        config.minecraft.gameDir
+      );
+      setRepairReport(report);
+      setStatusMessage(report.summary || "Перевірку завершено");
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? err.message : "Помилка під час відновлення збірки"
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }, [config.minecraft.gameDir, config.minecraft.selectedVersion]);
+
+  const launchGame = useCallback(
+    async (withChaosSmp: boolean) => {
+      setIsLaunching(true);
+      const targetAddress = withChaosSmp
+        ? config.chaosSmp.address || "chaossmpgood.mcsh.gg"
+        : undefined;
+
+      setStatusMessage(
+        withChaosSmp
+          ? `Підключення до ${targetAddress}...`
+          : `Запуск Minecraft ${config.minecraft.selectedVersion}...`
+      );
+
+      try {
+        if (withChaosSmp && config.chaosSmp.autoAddToServerList) {
+          await launcherApi.syncChaosSmpServer(
+            targetAddress!,
+            config.chaosSmp.name || "ChaosSMP",
+            config.minecraft.gameDir
+          );
+        }
+
+        const matchedJava = javaRuntimes.find(
+          (j) => String(j.major) === config.minecraft.selectedJavaVersion
+        );
+
+        const result = await launcherApi.launchMinecraft({
+          nickname: config.launcher.name || "Player",
+          version: config.minecraft.selectedVersion,
+          javaPath: matchedJava?.path,
+          ramMb: config.minecraft.allocatedRamMb,
+          serverAddress: targetAddress,
+          gameDir: config.minecraft.gameDir,
+          jvmArgs: config.minecraft.jvmArgs,
+          gameArgs: config.minecraft.gameArgs,
+          width: config.minecraft.resolution.width,
+          height: config.minecraft.resolution.height,
+          fullscreen: config.minecraft.resolution.fullscreen,
+        });
+
+        setActivePid(result.pid);
+        setStatusMessage(result.message || `Запущено (PID ${result.pid})`);
+      } catch (err) {
+        setStatusMessage(
+          err instanceof Error ? err.message : "Не вдалося запустити гру"
+        );
+      } finally {
+        setIsLaunching(false);
+      }
+    },
+    [config, javaRuntimes]
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const loaded = await launcherApi.loadConfig();
+        if (mounted && loaded) {
+          setConfig({
+            ...DEFAULT_CONFIG,
+            ...loaded,
+            launcher: { ...DEFAULT_CONFIG.launcher, ...loaded.launcher },
+            minecraft: {
+              ...DEFAULT_CONFIG.minecraft,
+              ...loaded.minecraft,
+              resolution: {
+                ...DEFAULT_CONFIG.minecraft.resolution,
+                ...loaded.minecraft?.resolution,
+              },
+            },
+            chaosSmp: { ...DEFAULT_CONFIG.chaosSmp, ...loaded.chaosSmp },
+          });
+        }
+      } catch {
+        // Використовуємо DEFAULT_CONFIG
+      }
+      if (mounted) {
+        void refreshVersions();
+        void refreshJavaRuntimes();
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [refreshJavaRuntimes, refreshVersions]);
 
   return {
+    activeTab,
+    setActiveTab,
     config,
-    t,
+    persistConfig,
     versions,
     javaRuntimes,
-    isLoadingMeta,
-    isBusy,
     statusMessage,
-    errorMessage,
-    lastRepairReport,
-    activeGamePid,
-    refreshEnvironment,
-    updateLauncherSettings,
-    updateMinecraftSettings,
-    updateChaosSmpSettings,
-    syncChaosSmp,
-    repairBuild,
+    activePid,
+    isLaunching,
+    isBusy,
+    repairReport,
+    t,
+    refreshVersions,
+    refreshJavaRuntimes,
+    installJavaMajor,
+    repairClient,
     launchGame,
   };
 }
