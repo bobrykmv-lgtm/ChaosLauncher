@@ -1,0 +1,46 @@
+{
+  "app": {
+    "title": "ChaosLauncher",
+    "subtitle": "Экосистема Minecraft и ChaosSMP"
+  },
+  "nav": {
+    "home": "Главная",
+    "chaossmp": "ChaosSMP",
+    "mods": "Моды и паки",
+    "java": "Java",
+    "settings": "Настройки"
+  },
+  "home": {
+    "userLabel": "Игрок",
+    "versionLabel": "Версия игры",
+    "javaLabel": "Java",
+    "javaAuto": "Автоподбор под версию",
+    "statsTitle": "Статистика пользователей",
+    "statsUnavailable": "Данные статистики появятся после подключения сервера телеметрии",
+    "newsTitle": "Новости и объявления",
+    "newsEmpty": "Объявления обновляются из релизов проекта",
+    "quickMods": "Открыть моды и восстановление",
+    "quickSettings": "Настройки профиля"
+  },
+  "chaossmp": {
+    "title": "ChaosSMP",
+    "addressLabel": "Адрес сервера",
+    "versionLabel": "Версия",
+    "statusUnavailable": "Статус и онлайн отображаются по данным сервера",
+    "copyIp": "Копировать IP",
+    "copied": "IP скопирован",
+    "connect": "Запустить и подключиться"
+  },
+  "actions": {
+    "play": "ИГРАТЬ",
+    "repair": "Проверить и восстановить сборку"
+  },
+  "settings": {
+    "language": "Язык интерфейса",
+    "theme": "Тема оформления",
+    "themeDark": "Chaos Dark",
+    "themeMidnight": "Midnight Slate",
+    "ram": "Выделенная RAM (МБ)",
+    "telemetry": "Анонимная статистика использования"
+  }
+}
