@@ -8,7 +8,77 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure valid placeholder icon.png
+        shell: pwsh
+        run: |
+          node -e '
+          const fs = require("fs");
+          const zlib = require("zlib");
+          const crcTable = (() => {
+            const t = new Uint32Array(256);
+            for (let n = 0; n < 256; n++) {
+              let c = n;
+              for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+              t[n] = c >>> 0;
+            }
+            return t;
+          })();
+          const crc32 = (buf) => {
+            let c = 0xffffffff;
+            for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+            return (c ^ 0xffffffff) >>> 0;
+          };
+          const chunk = (type, data) => {
+            const t = Buffer.from(type, "ascii");
+            const len = Buffer.alloc(4);
+            len.writeUInt32BE(data.length, 0);
+            const crc = Buffer.alloc(4);
+            crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+            return Buffer.concat([len, t, data, crc]);
+          };
+          const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+          const ihdr = Buffer.alloc(13);
+          ihdr.writeUInt32BE(1, 0);
+          ihdr.writeUInt32BE(1, 4);
+          ihdr[8] = 8;
+          ihdr[9] = 6;
+          const idat = chunk("IDAT", zlib.deflateSync(Buffer.from([0, 245, 158, 11, 255])));
+          const png = Buffer.concat([sig, chunk("IHDR", ihdr), idat, chunk("IEND", Buffer.alloc(0))]);
+          fs.mkdirSync("src-tauri/icons", { recursive: true });
+          fs.writeFileSync("src-tauri/icons/icon.png", png);
+          '
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Typecheck frontend
+        run: npx tsc --noEmit
+
+      - name: Build Tauri binary
+        run: npm run tauri build -- --no-bundle
+
+      - name: Upload ChaosLauncher Windows binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChaosLauncher-windows-exe
+          path: src-tauri/target/release/chaos-launcher.exe
+
+  build-linux:
     runs-on: ubuntu-latest
 
     steps:
@@ -85,7 +155,7 @@ jobs:
       - name: Build Tauri binary
         run: npm run tauri build -- --no-bundle
 
-      - name: Upload ChaosLauncher binary artifact
+      - name: Upload ChaosLauncher Linux binary artifact
         uses: actions/upload-artifact@v4
         with:
           name: ChaosLauncher-linux-binary
