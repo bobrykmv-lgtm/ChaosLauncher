@@ -4,7 +4,6 @@ mod launcher_commands;
 use launcher_commands::{
     install_catalog_item, launch_minecraft, open_latest_log, save_launcher_settings,
 };
-use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
