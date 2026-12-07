@@ -10,6 +10,12 @@ import { CatalogItem, DownloadsView } from './components/DownloadsView';
 import { SkinModelType, WardrobeView } from './components/WardrobeView';
 import { LaunchProgressModal } from './components/LaunchProgressModal';
 import { DEFAULT_DESIRED_SERVERS, DesiredServerItem } from './components/DesiredServersList';
+import {
+  FALLBACK_MC_VERSIONS,
+  fetchAllReleaseMinecraftVersions,
+  JAVA_PRESETS,
+} from './services/mcVersions';
+import { FULL_CATALOG_ITEMS } from './data/catalogItems';
 
 type ActiveRoute = 'home' | 'downloads' | 'wardrobe' | 'settings';
 
@@ -34,106 +40,6 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   modsEnabled: true,
   afterLaunchAction: 'hide',
 };
-
-const STARTER_CATALOG: CatalogItem[] = [
-  // Моди
-  {
-    id: 'sodium',
-    category: 'mods',
-    title: 'Sodium',
-    description: 'Оптимізація рендеру та високий FPS у Minecraft.',
-    imageUrl: 'https://cdn.modrinth.com/data/AANobbMI/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Fabric / NeoForge',
-    author: 'jellysquid3',
-  },
-  {
-    id: 'lithium',
-    category: 'mods',
-    title: 'Lithium',
-    description: 'Прискорення фізики, ШІ мобів та тиків сервера/клієнта.',
-    imageUrl: 'https://cdn.modrinth.com/data/gvQqBUqZ/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Fabric / NeoForge',
-    author: 'jellysquid3',
-  },
-  {
-    id: 'iris',
-    category: 'mods',
-    title: 'Iris Shaders',
-    description: 'Підтримка шейдер-паків із високою продуктивністю.',
-    imageUrl: 'https://cdn.modrinth.com/data/YL57xq9U/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Fabric',
-    author: 'coderbot',
-  },
-  {
-    id: 'simple-voice-chat',
-    category: 'mods',
-    title: 'Simple Voice Chat',
-    description: 'Голосовий чат у грі для серверів типу ChaosSMP.',
-    imageUrl: 'https://cdn.modrinth.com/data/9eGKb6K1/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Fabric / NeoForge / Quilt',
-    author: 'henkelmax',
-  },
-
-  // Ресурс-паки
-  {
-    id: 'faithless',
-    category: 'resourcepacks',
-    title: 'Faithless',
-    description: 'Стильний середньовічний ресурс-пак 16x.',
-    imageUrl: 'https://cdn.modrinth.com/data/x1hYzC26/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Resource Pack',
-    author: 'Stitchie',
-  },
-  {
-    id: 'fresh-animations',
-    category: 'resourcepacks',
-    title: 'Fresh Animations',
-    description: 'Живі анімації мобів, очей і морди.',
-    imageUrl: 'https://cdn.modrinth.com/data/50dA9xjN/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Resource Pack',
-    author: 'FreshLX',
-  },
-
-  // Шейдери
-  {
-    id: 'complementary-reimagined',
-    category: 'shaders',
-    title: 'Complementary Shaders - Reimagined',
-    description: 'Акуратне освітлення, вода та тіні для щоденної гри.',
-    imageUrl: 'https://cdn.modrinth.com/data/HVnmMxH1/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Iris / OptiFine',
-    author: 'EminGT',
-  },
-  {
-    id: 'bsl-shaders',
-    category: 'shaders',
-    title: 'BSL Shaders',
-    description: 'Класичні атмосферні шейдери з м’яким світлом.',
-    imageUrl: 'https://cdn.modrinth.com/data/qQyHxfdo/icon.png',
-    mcVersion: '1.21.11',
-    compatibility: 'Iris / OptiFine',
-    author: 'capttatsu',
-  },
-
-  // Модпаки
-  {
-    id: 'fabulously-optimized',
-    category: 'modpacks',
-    title: 'Fabulously Optimized',
-    description: 'Оптимізаційний модпак із підтримкою шейдерів та скінів.',
-    imageUrl: 'https://cdn.modrinth.com/data/1eAoo2 slug/icon.png'.replace(' ', ''),
-    mcVersion: '1.21.11',
-    compatibility: 'Fabric',
-    author: 'robotko',
-  },
-];
 
 async function downloadDirectFromModrinth(item: CatalogItem): Promise<string> {
   const res = await fetch(
@@ -177,8 +83,8 @@ export default function App() {
   const [skinUrl, setSkinUrl] = useState<string>('https://minotar.net/skin/Infernus');
   const [modelType, setModelType] = useState<SkinModelType>('classic');
 
-  const [versions] = useState<string[]>(['1.21.11', '1.21.4', '1.20.4', '1.16.5']);
-  const [availableJava] = useState<string[]>(['Java 21 (Temurin)', 'Java 17 (LTS)', 'Java 8']);
+  const [versions, setVersions] = useState<string[]>(FALLBACK_MC_VERSIONS);
+  const [availableJava, setAvailableJava] = useState<string[]>(JAVA_PRESETS);
   const [selectedServer, setSelectedServer] = useState<DesiredServerItem>(DEFAULT_DESIRED_SERVERS[0]);
 
   const [launchState, setLaunchState] = useState<LaunchState>('ready');
@@ -196,6 +102,21 @@ export default function App() {
   useEffect(() => {
     soundEngine.configure(settings.soundEnabled, settings.soundVolume);
   }, [settings.soundEnabled, settings.soundVolume]);
+
+  useEffect(() => {
+    fetchAllReleaseMinecraftVersions(false).then((allVersions) => {
+      setVersions(allVersions);
+    });
+
+    invoke<string[]>('detect_java_runtimes')
+      .then((detected) => {
+        if (Array.isArray(detected) && detected.length > 0) {
+          const merged = Array.from(new Set([...detected, ...JAVA_PRESETS]));
+          setAvailableJava(merged);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -234,25 +155,34 @@ export default function App() {
     setProgressStage(t.launchStates.downloading);
     setProgressPercent(25);
 
+    const launchData = {
+      version: overrideVersion ?? settings.minecraftVersion,
+      ramMb: settings.ramMb,
+      javaPath: settings.javaPath,
+      jvmArgs: settings.jvmArgs,
+      gameDir: settings.gameDir,
+      resolutionWidth: settings.resolutionWidth,
+      resolutionHeight: settings.resolutionHeight,
+      fullscreen: settings.fullscreen,
+      serverAddress: serverAddress ?? selectedServer.address,
+      username,
+    };
+
     try {
       setProgressPercent(65);
       setLaunchState('preparing');
       setProgressStage(t.launchStates.preparing);
 
-      await invoke('launch_minecraft', {
-        payload: {
-          version: overrideVersion ?? settings.minecraftVersion,
-          ramMb: settings.ramMb,
-          javaPath: settings.javaPath,
-          jvmArgs: settings.jvmArgs,
-          gameDir: settings.gameDir,
-          resolutionWidth: settings.resolutionWidth,
-          resolutionHeight: settings.resolutionHeight,
-          fullscreen: settings.fullscreen,
-          serverAddress: serverAddress ?? selectedServer.address,
-          username,
-        },
-      });
+      try {
+        await invoke('launch_minecraft', { payload: launchData });
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        if (msg.includes('missing required key options')) {
+          await invoke('launch_minecraft', { options: launchData });
+        } else {
+          throw firstErr;
+        }
+      }
 
       setProgressPercent(100);
       setLaunchState('running');
@@ -370,7 +300,7 @@ export default function App() {
       {route === 'downloads' && (
         <DownloadsView
           lang={settings.lang}
-          items={STARTER_CATALOG}
+          items={FULL_CATALOG_ITEMS}
           installingId={installingId}
           installedIds={installedIds}
           statusMessage={downloadStatus}
