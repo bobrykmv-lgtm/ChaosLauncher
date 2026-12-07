@@ -35,49 +35,138 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   afterLaunchAction: 'hide',
 };
 
-const DEFAULT_CATALOG: CatalogItem[] = [
+const STARTER_CATALOG: CatalogItem[] = [
+  // Моди
   {
     id: 'sodium',
     category: 'mods',
     title: 'Sodium',
-    description: 'Modern rendering engine optimization for Minecraft.',
+    description: 'Оптимізація рендеру та високий FPS у Minecraft.',
     imageUrl: 'https://cdn.modrinth.com/data/AANobbMI/icon.png',
     mcVersion: '1.21.11',
     compatibility: 'Fabric / NeoForge',
     author: 'jellysquid3',
-    loader: 'Fabric',
   },
+  {
+    id: 'lithium',
+    category: 'mods',
+    title: 'Lithium',
+    description: 'Прискорення фізики, ШІ мобів та тиків сервера/клієнта.',
+    imageUrl: 'https://cdn.modrinth.com/data/gvQqBUqZ/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Fabric / NeoForge',
+    author: 'jellysquid3',
+  },
+  {
+    id: 'iris',
+    category: 'mods',
+    title: 'Iris Shaders',
+    description: 'Підтримка шейдер-паків із високою продуктивністю.',
+    imageUrl: 'https://cdn.modrinth.com/data/YL57xq9U/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Fabric',
+    author: 'coderbot',
+  },
+  {
+    id: 'simple-voice-chat',
+    category: 'mods',
+    title: 'Simple Voice Chat',
+    description: 'Голосовий чат у грі для серверів типу ChaosSMP.',
+    imageUrl: 'https://cdn.modrinth.com/data/9eGKb6K1/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Fabric / NeoForge / Quilt',
+    author: 'henkelmax',
+  },
+
+  // Ресурс-паки
   {
     id: 'faithless',
     category: 'resourcepacks',
-    title: 'Faithless Pack',
-    description: 'Crisp medieval-inspired textures.',
+    title: 'Faithless',
+    description: 'Стильний середньовічний ресурс-пак 16x.',
     imageUrl: 'https://cdn.modrinth.com/data/x1hYzC26/icon.png',
     mcVersion: '1.21.11',
-    compatibility: '1.20 - 1.21.11',
-    resolution: '16x',
+    compatibility: 'Resource Pack',
+    author: 'Stitchie',
   },
   {
-    id: 'complementary',
+    id: 'fresh-animations',
+    category: 'resourcepacks',
+    title: 'Fresh Animations',
+    description: 'Живі анімації мобів, очей і морди.',
+    imageUrl: 'https://cdn.modrinth.com/data/50dA9xjN/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Resource Pack',
+    author: 'FreshLX',
+  },
+
+  // Шейдери
+  {
+    id: 'complementary-reimagined',
     category: 'shaders',
-    title: 'Complementary Shaders',
-    description: 'Balanced lighting, water reflections, and shadows.',
-    imageUrl: 'https://cdn.modrinth.com/data/XRFeHIAB/icon.png',
+    title: 'Complementary Shaders - Reimagined',
+    description: 'Акуратне освітлення, вода та тіні для щоденної гри.',
+    imageUrl: 'https://cdn.modrinth.com/data/HVnmMxH1/icon.png',
     mcVersion: '1.21.11',
     compatibility: 'Iris / OptiFine',
-    requirements: 'GPU with Shader Model 5.0+',
+    author: 'EminGT',
   },
   {
-    id: 'chaos-anarchy-pack',
+    id: 'bsl-shaders',
+    category: 'shaders',
+    title: 'BSL Shaders',
+    description: 'Класичні атмосферні шейдери з м’яким світлом.',
+    imageUrl: 'https://cdn.modrinth.com/data/qQyHxfdo/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Iris / OptiFine',
+    author: 'capttatsu',
+  },
+
+  // Модпаки
+  {
+    id: 'fabulously-optimized',
     category: 'modpacks',
-    title: 'ChaosSMP Performance Pack',
-    description: 'FPS and stability profile tuned for ChaosSMP.',
-    imageUrl: 'https://cdn.modrinth.com/data/AANobbMI/icon.png',
+    title: 'Fabulously Optimized',
+    description: 'Оптимізаційний модпак із підтримкою шейдерів та скінів.',
+    imageUrl: 'https://cdn.modrinth.com/data/1eAoo2 slug/icon.png'.replace(' ', ''),
     mcVersion: '1.21.11',
     compatibility: 'Fabric',
-    modsList: ['Sodium', 'Lithium', 'FerriteCore', 'Simple Voice Chat'],
+    author: 'robotko',
   },
 ];
+
+async function downloadDirectFromModrinth(item: CatalogItem): Promise<string> {
+  const res = await fetch(
+    `https://api.modrinth.com/v2/project/${encodeURIComponent(item.id)}/version`
+  );
+  if (!res.ok) {
+    throw new Error(`Не вдалося отримати версії для ${item.title}`);
+  }
+  const versions = (await res.json()) as Array<{
+    files?: Array<{ url: string; filename: string; primary?: boolean }>;
+  }>;
+  const ver = versions[0];
+  const file = ver?.files?.find((f) => f.primary) ?? ver?.files?.[0];
+  if (!file?.url) {
+    throw new Error(`Файл не знайдено для ${item.title}`);
+  }
+
+  const fileRes = await fetch(file.url);
+  if (!fileRes.ok) {
+    throw new Error(`Помилка скачування ${file.filename}`);
+  }
+  const blob = await fileRes.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = file.filename || `${item.id}.jar`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+
+  return `Скачано ${file.filename}`;
+}
 
 export default function App() {
   const [route, setRoute] = useState<ActiveRoute>('home');
@@ -98,8 +187,9 @@ export default function App() {
   const [progressStage, setProgressStage] = useState<string>('');
   const [progressPercent, setProgressPercent] = useState<number>(0);
 
-  const [catalog] = useState<CatalogItem[]>(DEFAULT_CATALOG);
   const [installingId, setInstallingId] = useState<string | null>(null);
+  const [installedIds, setInstalledIds] = useState<Record<string, boolean>>({});
+  const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
 
   const t = TRANSLATIONS[settings.lang];
 
@@ -181,7 +271,7 @@ export default function App() {
     try {
       await invoke('open_latest_log', { gameDir: settings.gameDir });
     } catch {
-      // Фолбек, якщо команда ще не додана в src-tauri
+      // Фолбек
     }
   };
 
@@ -190,18 +280,31 @@ export default function App() {
     try {
       await invoke('save_launcher_settings', { settings: draftSettings });
     } catch {
-      // Фолбек локального стану
+      // Фолбек
     }
     setRoute('home');
   };
 
   const handleInstallCatalogItem = async (item: CatalogItem) => {
     setInstallingId(item.id);
+    setDownloadStatus(null);
     try {
-      await invoke('install_catalog_item', {
-        item,
-        gameDir: settings.gameDir,
-      });
+      try {
+        const resMsg = await invoke<string>('install_catalog_item', {
+          item,
+          gameDir: settings.gameDir,
+        });
+        setInstalledIds((prev) => ({ ...prev, [item.id]: true }));
+        setDownloadStatus(resMsg || `Встановлено: ${item.title}`);
+      } catch {
+        const browserMsg = await downloadDirectFromModrinth(item);
+        setInstalledIds((prev) => ({ ...prev, [item.id]: true }));
+        setDownloadStatus(browserMsg);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setDownloadStatus(msg);
+      throw err;
     } finally {
       setInstallingId(null);
     }
@@ -267,10 +370,11 @@ export default function App() {
       {route === 'downloads' && (
         <DownloadsView
           lang={settings.lang}
-          items={catalog}
+          items={STARTER_CATALOG}
           installingId={installingId}
+          installedIds={installedIds}
+          statusMessage={downloadStatus}
           onInstallItem={handleInstallCatalogItem}
-          onLaunchModpackProfile={(pack) => handleLaunchMinecraft(pack.mcVersion)}
           onBack={() => navigateTo('home')}
         />
       )}
