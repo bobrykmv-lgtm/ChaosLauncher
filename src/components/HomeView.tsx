@@ -40,8 +40,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectServer,
   selectedServerId = 'chaossmp',
   newsItems = [
-    { id: '1', title: 'ChaosSMP: стабильный TPS и обновление прав', date: '07.12.2026' },
-    { id: '2', title: 'Обновление интерфейса ChaosLauncher и каталогов', date: '07.12.2026' },
+    { id: '1', title: 'ChaosSMP: стабільний TPS та оновлення прав', date: '07.12.2026' },
+    { id: '2', title: 'Оновлення інтерфейсу ChaosLauncher та каталогів', date: '07.12.2026' },
   ],
   centerPreviewSlot,
 }) => {
@@ -49,7 +49,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="chaos-shell chaos-fade-in">
-      {/* Верхняя панель: логотип, профиль, язык, настройки */}
       <header
         className="chaos-panel"
         style={{
@@ -128,7 +127,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </header>
 
-      {/* Основная сетка в духе референса: слева серверы/ChaosSMP, по центру персонаж, справа новости/Java */}
       <main
         style={{
           display: 'grid',
@@ -140,8 +138,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="chaos-card">
-            <div style={{ fontSize: 12, color: 'var(--accent-primary)', fontWeight: 700 }}>{t.chaosSmpTitle}</div>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>{t.chaosSmpDesc}</div>
+            <div style={{ fontSize: 12, color: 'var(--accent-primary)', fontWeight: 700 }}>
+              {t.chaosSmpTitle}
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+              {t.chaosSmpDesc}
+            </div>
           </div>
 
           <DesiredServersList
@@ -184,7 +186,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {newsItems.map((item) => (
                 <div key={item.id} className="chaos-card" style={{ padding: 10 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{item.date}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>
+                    {item.date}
+                  </div>
                 </div>
               ))}
             </div>
@@ -192,7 +196,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </aside>
       </main>
 
-      {/* Нижняя панель: выбор версии и главная анимированная кнопка запуска */}
       <footer
         className="chaos-panel"
         style={{
