@@ -179,7 +179,7 @@ export default function App() {
 
   const handleOpenLog = async () => {
     try {
-      await invoke('open_latest_log');
+      await invoke('open_latest_log', { gameDir: settings.gameDir });
     } catch {
       // Фолбек, якщо команда ще не додана в src-tauri
     }
@@ -214,7 +214,6 @@ export default function App() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Компактна верхня навігація між розділами */}
       <div
         style={{
           display: 'flex',
