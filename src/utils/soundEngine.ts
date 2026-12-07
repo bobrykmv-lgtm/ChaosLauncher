@@ -14,7 +14,9 @@ class SoundEngine {
     if (!this.enabled || this.volume <= 0 || typeof window === 'undefined') {
       return null;
     }
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
     if (!this.ctx) {
       this.ctx = new AudioCtx();
@@ -33,7 +35,10 @@ class SoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    const presets: Record<UiSoundType, { freq: number; endFreq: number; duration: number; wave: OscillatorType }> = {
+    const presets: Record<
+      UiSoundType,
+      { freq: number; endFreq: number; duration: number; wave: OscillatorType }
+    > = {
       click: { freq: 520, endFreq: 420, duration: 0.045, wave: 'triangle' },
       tab: { freq: 440, endFreq: 580, duration: 0.06, wave: 'sine' },
       confirm: { freq: 587, endFreq: 784, duration: 0.09, wave: 'triangle' },
