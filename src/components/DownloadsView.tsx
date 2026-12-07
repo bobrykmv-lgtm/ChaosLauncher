@@ -68,9 +68,16 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     const q = query.trim().toLowerCase();
     return items
       .filter((it) => it.category === activeTab)
-      .filter((it) => !q || it.title.toLowerCase().includes(q) || it.description.toLowerCase().includes(q))
+      .filter(
+        (it) =>
+          !q ||
+          it.title.toLowerCase().includes(q) ||
+          it.description.toLowerCase().includes(q)
+      )
       .sort((a, b) =>
-        sortBy === 'name' ? a.title.localeCompare(b.title) : b.mcVersion.localeCompare(a.mcVersion)
+        sortBy === 'name'
+          ? a.title.localeCompare(b.title)
+          : b.mcVersion.localeCompare(a.mcVersion)
       );
   }, [items, activeTab, query, sortBy]);
 
@@ -80,7 +87,13 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     <div className="chaos-shell chaos-fade-in">
       <header
         className="chaos-panel"
-        style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+        style={{
+          padding: '14px 20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
       >
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {(Object.keys(TAB_LABELS[lang]) as DownloadCategory[]).map((cat) => (
@@ -160,7 +173,11 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         {visibleItems.map((item) => {
           const isBusy = installingId === item.id;
           return (
-            <article key={item.id} className="chaos-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <article
+              key={item.id}
+              className="chaos-card"
+              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
               <img
                 src={item.imageUrl}
                 alt={item.title}
@@ -170,14 +187,24 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               <div style={{ fontWeight: 700, fontSize: 15 }}>{item.title}</div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{item.description}</div>
 
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div
+                style={{
+                  fontSize: 11,
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                }}
+              >
                 <span>MC: {item.mcVersion}</span>
                 <span>{item.compatibility}</span>
                 {item.author && <span>Author: {item.author}</span>}
                 {item.loader && <span>Loader: {item.loader}</span>}
                 {item.resolution && <span>Resolution: {item.resolution}</span>}
                 {item.requirements && <span>Req: {item.requirements}</span>}
-                {item.modsList && item.modsList.length > 0 && <span>Mods: {item.modsList.length}</span>}
+                {item.modsList && item.modsList.length > 0 && (
+                  <span>Mods: {item.modsList.length}</span>
+                )}
               </div>
 
               <div style={{ marginTop: 'auto', display: 'flex', gap: 8 }}>
