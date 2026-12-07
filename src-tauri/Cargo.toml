@@ -1,18 +1,20 @@
 [package]
 name = "chaos-launcher"
 version = "0.1.0"
-description = "Cross-platform Minecraft launcher for ChaosSMP"
+description = "ChaosLauncher — Minecraft Launcher for ChaosSMP"
 authors = ["ChaosSMP"]
 edition = "2021"
+
+[lib]
+name = "chaos_launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio = { version = "1", features = ["fs", "io-util"] }
-sha1 = "0.10"
-directories = "5.0"
+tokio = { version = "1", features = ["fs", "io-util", "rt-multi-thread"] }
