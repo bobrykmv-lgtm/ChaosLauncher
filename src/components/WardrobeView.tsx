@@ -33,7 +33,7 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
   const [customUrl, setCustomUrl] = useState<string>(skinUrl);
 
   const normalizeYaw = (deg: number) => {
-    const wrapped = ((deg + 180) % 360 + 360) % 360 - 180;
+    const wrapped = (((deg + 180) % 360) + 360) % 360 - 180;
     return Math.round(wrapped);
   };
 
@@ -59,10 +59,22 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
     <div className="chaos-shell chaos-fade-in">
       <header
         className="chaos-panel"
-        style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        style={{
+          padding: '14px 20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}
       >
         <div>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-secondary)', letterSpacing: '0.06em' }}>
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: 'var(--accent-secondary)',
+              letterSpacing: '0.06em',
+            }}
+          >
             3D PROFILE STUDIO
           </div>
           <h2 style={{ margin: '2px 0 0', fontSize: 18 }}>{t.navWardrobe}</h2>
@@ -80,8 +92,14 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
         </button>
       </header>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1.35fr) minmax(280px, 1fr)', gap: 16, flex: 1 }}>
-        {/* Велике інтерактивне 3D-відображення персонажа */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(320px, 1.35fr) minmax(280px, 1fr)',
+          gap: 16,
+          flex: 1,
+        }}
+      >
         <section
           className="chaos-panel"
           style={{
@@ -92,7 +110,15 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
             minHeight: 420,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+            }}
+          >
             <span style={{ fontSize: 13, fontWeight: 600 }}>{username}</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -139,7 +165,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
               overflow: 'hidden',
             }}
           >
-            {/* 3D-фігурка персонажа (голова, тулуб, руки, ноги) */}
             <div
               style={{
                 position: 'relative',
@@ -147,10 +172,11 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                 height: 250,
                 transformStyle: 'preserve-3d',
                 transform: `rotateY(${yaw}deg)`,
-                transition: dragStartRef.current ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transition: dragStartRef.current
+                  ? 'none'
+                  : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              {/* Голова */}
               <div
                 style={{
                   position: 'absolute',
@@ -169,7 +195,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                 }}
               />
 
-              {/* Тулуб */}
               <div
                 style={{
                   position: 'absolute',
@@ -187,7 +212,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                 }}
               />
 
-              {/* Ліва рука */}
               <div
                 style={{
                   position: 'absolute',
@@ -205,7 +229,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                 }}
               />
 
-              {/* Права рука */}
               <div
                 style={{
                   position: 'absolute',
@@ -223,7 +246,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                 }}
               />
 
-              {/* Ліва нога */}
               <div
                 style={{
                   position: 'absolute',
@@ -241,7 +263,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
                 }}
               />
 
-              {/* Права нога */}
               <div
                 style={{
                   position: 'absolute',
@@ -262,7 +283,9 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)', minWidth: 68 }}>{yaw}°</span>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)', minWidth: 68 }}>
+              {yaw}°
+            </span>
             <input
               type="range"
               min={-180}
@@ -274,7 +297,6 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
           </div>
         </section>
 
-        {/* Панель керування скіном, аватаром та моделлю */}
         <aside style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="chaos-card" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <div
