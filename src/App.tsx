@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import './styles/chaos-theme.css';
-import { AppLang, TRANSLATIONS } from './i18n/translations';
+import { TRANSLATIONS } from './i18n/translations';
 import { soundEngine } from './utils/soundEngine';
 import { HomeView, LaunchState } from './components/HomeView';
 import { ChaosSettingsView, LauncherSettings } from './components/ChaosSettingsView';
