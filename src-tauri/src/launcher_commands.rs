@@ -7,6 +7,8 @@ use tauri::{AppHandle, Emitter, Manager};
 #[derive(Debug, Deserialize, Clone)]
 pub struct LaunchOptions {
     pub version: String,
+    #[serde(default, alias = "clientJarPath")]
+    pub client_jar_path: String,
     #[serde(alias = "ramMb")]
     pub ram_mb: u32,
     #[serde(default, alias = "javaPath")]
@@ -81,14 +83,20 @@ fn resolve_java_executable(opts: &LaunchOptions) -> String {
     }
 }
 
-fn build_classpath(artifacts: &crate::downloader::LaunchArtifacts) -> String {
+fn build_classpath(opts: &LaunchOptions, artifacts: &crate::downloader::LaunchArtifacts) -> String {
     let sep = if cfg!(target_os = "windows") { ";" } else { ":" };
     let mut parts: Vec<String> = artifacts
         .libraries
         .iter()
         .map(|p| p.to_string_lossy().to_string())
         .collect();
-    parts.push(artifacts.client_jar.to_string_lossy().to_string());
+
+    let jar = if !opts.client_jar_path.trim().is_empty() {
+        opts.client_jar_path.trim().to_string()
+    } else {
+        artifacts.client_jar.to_string_lossy().to_string()
+    };
+    parts.push(jar);
     parts.join(sep)
 }
 
@@ -114,7 +122,7 @@ pub async fn launch_minecraft(app: AppHandle, options: LaunchOptions) -> Result<
     emit_progress(&app, "Preparing JVM & arguments", 85, None);
 
     let java_bin = resolve_java_executable(&options);
-    let classpath = build_classpath(&artifacts);
+    let classpath = build_classpath(&options, &artifacts);
     let assets_dir = game_dir.join("assets");
     let natives_dir = game_dir.join("natives").join(&options.version);
     let _ = fs::create_dir_all(&natives_dir);
