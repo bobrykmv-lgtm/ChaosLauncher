@@ -1,3 +1,4 @@
+mod downloader;
 mod launcher_commands;
 
 use launcher_commands::{
