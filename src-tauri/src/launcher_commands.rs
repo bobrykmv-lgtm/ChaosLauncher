@@ -59,9 +59,20 @@ fn resolve_java_executable(java_path: &str) -> String {
     }
 }
 
+fn build_classpath(artifacts: &crate::downloader::LaunchArtifacts) -> String {
+    let sep = if cfg!(target_os = "windows") { ";" } else { ":" };
+    let mut parts: Vec<String> = artifacts
+        .libraries
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    parts.push(artifacts.client_jar.to_string_lossy().to_string());
+    parts.join(sep)
+}
+
 #[tauri::command]
 pub async fn launch_minecraft(app: AppHandle, payload: LaunchPayload) -> Result<String, String> {
-    emit_progress(&app, "Checking game directory & version", 15, None);
+    emit_progress(&app, "Checking game directory & version", 10, None);
 
     let game_dir = PathBuf::from(&payload.game_dir);
     fs::create_dir_all(&game_dir).map_err(|e| format!("Failed to create game dir: {e}"))?;
@@ -70,20 +81,27 @@ pub async fn launch_minecraft(app: AppHandle, payload: LaunchPayload) -> Result<
     let _ = fs::create_dir_all(&logs_dir);
     let latest_log = logs_dir.join("latest.log");
 
-    let client_jar = crate::downloader::ensure_minecraft_client(&app, &game_dir, &payload.version)
-        .await
-        .map_err(|msg| {
-            emit_progress(&app, "Launch error", 100, Some(msg.clone()));
-            msg
-        })?;
+    let artifacts =
+        crate::downloader::prepare_minecraft_environment(&app, &game_dir, &payload.version)
+            .await
+            .map_err(|msg| {
+                emit_progress(&app, "Launch error", 100, Some(msg.clone()));
+                msg
+            })?;
 
-    emit_progress(&app, "Preparing JVM & arguments", 65, None);
+    emit_progress(&app, "Preparing JVM & arguments", 85, None);
 
     let java_bin = resolve_java_executable(&payload.java_path);
+    let classpath = build_classpath(&artifacts);
+    let assets_dir = game_dir.join("assets");
+    let natives_dir = game_dir.join("natives").join(&payload.version);
+    let _ = fs::create_dir_all(&natives_dir);
+
     let mut cmd = Command::new(&java_bin);
 
     cmd.arg(format!("-Xms{}M", payload.ram_mb.min(2048)))
-        .arg(format!("-Xmx{}M", payload.ram_mb));
+        .arg(format!("-Xmx{}M", payload.ram_mb))
+        .arg(format!("-Djava.library.path={}", natives_dir.display()));
 
     for arg in payload.jvm_args.split_whitespace() {
         if !arg.is_empty() {
@@ -91,14 +109,19 @@ pub async fn launch_minecraft(app: AppHandle, payload: LaunchPayload) -> Result<
         }
     }
 
-    cmd.arg("-jar")
-        .arg(&client_jar)
+    cmd.arg("-cp")
+        .arg(&classpath)
+        .arg(&artifacts.main_class)
         .arg("--username")
         .arg(&payload.username)
         .arg("--version")
         .arg(&payload.version)
         .arg("--gameDir")
         .arg(&game_dir)
+        .arg("--assetsDir")
+        .arg(&assets_dir)
+        .arg("--assetIndex")
+        .arg(&artifacts.asset_index_id)
         .arg("--width")
         .arg(payload.resolution_width.to_string())
         .arg("--height")
@@ -119,17 +142,18 @@ pub async fn launch_minecraft(app: AppHandle, payload: LaunchPayload) -> Result<
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
-    emit_progress(&app, "Starting Minecraft process", 90, None);
+    emit_progress(&app, "Starting Minecraft process", 95, None);
 
     match cmd.spawn() {
         Ok(child) => {
             let _ = fs::write(
                 &latest_log,
                 format!(
-                    "Launched Minecraft {} (PID {}) for {}\n",
+                    "Launched Minecraft {} (PID {}) for {}\nMain class: {}\n",
                     payload.version,
                     child.id(),
-                    payload.username
+                    payload.username,
+                    artifacts.main_class
                 ),
             );
             emit_progress(&app, "Minecraft started", 100, None);
