@@ -5,18 +5,35 @@ use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
 pub struct LaunchPayload {
     pub version: String,
+    #[serde(alias = "ramMb")]
     pub ram_mb: u32,
+    #[serde(default)]
     pub java_path: String,
+    #[serde(default, alias = "javaExecutable")]
+    pub java_executable: String,
+    #[serde(default, alias = "jvmArgs")]
     pub jvm_args: String,
+    #[serde(alias = "gameDir")]
     pub game_dir: String,
+    #[serde(default = "default_width", alias = "resolutionWidth")]
     pub resolution_width: u32,
+    #[serde(default = "default_height", alias = "resolutionHeight")]
     pub resolution_height: u32,
+    #[serde(default)]
     pub fullscreen: bool,
+    #[serde(default, alias = "serverAddress")]
     pub server_address: Option<String>,
     pub username: String,
+}
+
+fn default_width() -> u32 {
+    1280
+}
+
+fn default_height() -> u32 {
+    720
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -46,16 +63,21 @@ fn emit_progress(app: &AppHandle, stage: &str, percent: u8, error: Option<String
     );
 }
 
-fn resolve_java_executable(java_path: &str) -> String {
-    let trimmed = java_path.trim();
-    if trimmed.is_empty() || trimmed.starts_with("Java ") {
+fn resolve_java_executable(data: &LaunchPayload) -> String {
+    let candidate = if !data.java_executable.trim().is_empty() {
+        data.java_executable.trim()
+    } else {
+        data.java_path.trim()
+    };
+
+    if candidate.is_empty() || candidate.starts_with("Java ") {
         if cfg!(target_os = "windows") {
             "java.exe".to_string()
         } else {
             "java".to_string()
         }
     } else {
-        trimmed.to_string()
+        candidate.to_string()
     }
 }
 
@@ -99,7 +121,7 @@ pub async fn launch_minecraft(
 
     emit_progress(&app, "Preparing JVM & arguments", 85, None);
 
-    let java_bin = resolve_java_executable(&data.java_path);
+    let java_bin = resolve_java_executable(&data);
     let classpath = build_classpath(&artifacts);
     let assets_dir = game_dir.join("assets");
     let natives_dir = game_dir.join("natives").join(&data.version);
@@ -157,10 +179,11 @@ pub async fn launch_minecraft(
             let _ = fs::write(
                 &latest_log,
                 format!(
-                    "Launched Minecraft {} (PID {}) for {}\nMain class: {}\n",
+                    "Launched Minecraft {} (PID {}) for {}\nJava: {}\nMain class: {}\n",
                     data.version,
                     child.id(),
                     data.username,
+                    java_bin,
                     artifacts.main_class
                 ),
             );
@@ -197,22 +220,38 @@ pub async fn install_catalog_item(
     Ok(format!("Installed {} -> {}", item.title, saved_file.display()))
 }
 
-#[tauri::command]
-pub async fn save_launcher_settings(
-    app: AppHandle,
-    settings: serde_json::Value,
-) -> Result<(), String> {
+fn settings_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     let mut path = app
         .path()
         .app_config_dir()
         .map_err(|e| format!("Cannot resolve app config dir: {e}"))?;
     fs::create_dir_all(&path).map_err(|e| format!("Cannot create config dir: {e}"))?;
     path.push("settings.json");
+    Ok(path)
+}
 
+#[tauri::command]
+pub async fn save_launcher_settings(
+    app: AppHandle,
+    settings: serde_json::Value,
+) -> Result<(), String> {
+    let path = settings_file_path(&app)?;
     let serialized =
         serde_json::to_string_pretty(&settings).map_err(|e| format!("Serialize error: {e}"))?;
     fs::write(&path, serialized).map_err(|e| format!("Write error: {e}"))?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn load_launcher_settings(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    let path = settings_file_path(&app)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read settings error: {e}"))?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("Parse settings error: {e}"))?;
+    Ok(Some(parsed))
 }
 
 #[tauri::command]
@@ -283,4 +322,144 @@ pub async fn detect_java_runtimes() -> Vec<String> {
     }
 
     found
+}
+
+fn find_java_binary_in_dir(root: &std::path::Path) -> Option<PathBuf> {
+    let target_name = if cfg!(target_os = "windows") {
+        "java.exe"
+    } else {
+        "java"
+    };
+
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.file_name().and_then(|n| n.to_str()) == Some(target_name) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn download_java(
+    app: AppHandle,
+    major_version: u32,
+    game_dir: Option<String>,
+) -> Result<String, String> {
+    let os_name = if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "mac"
+    } else {
+        "linux"
+    };
+
+    let arch_name = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "aarch64",
+        other => other,
+    };
+
+    emit_progress(
+        &app,
+        &format!("Downloading Java {major_version} (Adoptium)..."),
+        20,
+        None,
+    );
+
+    let url = format!(
+        "https://api.adoptium.net/v3/binary/latest/{major_version}/ga/{os_name}/{arch_name}/jdk/hotspot/normal/eclipse"
+    );
+
+    let client = reqwest::Client::builder()
+        .user_agent("ChaosLauncher/1.0")
+        .build()
+        .map_err(|e| format!("HTTP client error: {e}"))?;
+
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Java download request failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Adoptium API returned {} for Java {}",
+            resp.status(),
+            major_version
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Java archive read failed: {e}"))?;
+
+    let base_dir = PathBuf::from(game_dir.unwrap_or_else(|| ".chaoslauncher/instances/default".to_string()));
+    let java_dir = base_dir.join("java").join(format!("jdk-{major_version}"));
+    fs::create_dir_all(&java_dir).map_err(|e| format!("Failed to create Java dir: {e}"))?;
+
+    let archive_name = if cfg!(target_os = "windows") {
+        format!("jdk-{major_version}.zip")
+    } else {
+        format!("jdk-{major_version}.tar.gz")
+    };
+    let archive_path = java_dir.join(&archive_name);
+    fs::write(&archive_path, &bytes).map_err(|e| format!("Failed to save Java archive: {e}"))?;
+
+    emit_progress(&app, &format!("Extracting Java {major_version}..."), 70, None);
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!(
+                    "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                    archive_path.display(),
+                    java_dir.display()
+                ),
+            ])
+            .status()
+            .map_err(|e| format!("Failed to run Expand-Archive: {e}"))?;
+        if !status.success() {
+            return Err("Expand-Archive failed for Java archive".to_string());
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let status = Command::new("tar")
+            .args([
+                "-xzf",
+                &archive_path.to_string_lossy(),
+                "-C",
+                &java_dir.to_string_lossy(),
+            ])
+            .status()
+            .map_err(|e| format!("Failed to extract Java archive with tar: {e}"))?;
+        if !status.success() {
+            return Err("tar extraction failed for Java archive".to_string());
+        }
+    }
+
+    let java_bin = find_java_binary_in_dir(&java_dir).unwrap_or_else(|| {
+        if cfg!(target_os = "windows") {
+            java_dir.join("bin").join("java.exe")
+        } else {
+            java_dir.join("bin").join("java")
+        }
+    });
+
+    emit_progress(&app, &format!("Java {major_version} ready"), 100, None);
+    Ok(java_bin.to_string_lossy().to_string())
 }
