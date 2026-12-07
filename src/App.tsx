@@ -181,8 +181,13 @@ export default function App() {
     setProgressStage(t.launchStates.downloading);
     setProgressPercent(25);
 
+    const targetVersion = overrideVersion ?? settings.minecraftVersion;
+    const clientJarPath = `${settings.gameDir}/versions/${targetVersion}/${targetVersion}.jar`;
+
     const launchOptions = {
-      version: overrideVersion ?? settings.minecraftVersion,
+      version: targetVersion,
+      client_jar_path: clientJarPath,
+      clientJarPath,
       ram_mb: settings.ramMb,
       java_path: settings.javaPath,
       java_executable: settings.javaPath,
