@@ -64,7 +64,14 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
         }}
       >
         <div>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-primary)', letterSpacing: '0.06em' }}>
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: 'var(--accent-primary)',
+              letterSpacing: '0.06em',
+            }}
+          >
             CHAOSSMP EDITION
           </div>
           <h2 style={{ margin: '2px 0 0', fontSize: 18 }}>{t.navSettings}</h2>
@@ -96,7 +103,10 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
       </header>
 
       <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 16, flex: 1 }}>
-        <nav className="chaos-panel" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <nav
+          className="chaos-panel"
+          style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
           {(
             [
               { id: 'general', label: 'UI / Audio / Language' },
@@ -123,7 +133,10 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
           ))}
         </nav>
 
-        <section className="chaos-panel" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <section
+          className="chaos-panel"
+          style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
           {tab === 'general' && (
             <>
               <div className="chaos-card">
@@ -150,7 +163,10 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
                 </select>
               </div>
 
-              <div className="chaos-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div
+                className="chaos-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+              >
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>Sound Effects</div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -169,7 +185,14 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
               </div>
 
               <div className="chaos-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
                   <span>Sound Volume</span>
                   <span>{Math.round(settings.soundVolume * 100)}%</span>
                 </div>
@@ -191,7 +214,14 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
           {tab === 'game' && (
             <>
               <div className="chaos-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
                   <span>RAM Allocation</span>
                   <span>{settings.ramMb} MB</span>
                 </div>
@@ -207,7 +237,9 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
               </div>
 
               <div className="chaos-card">
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Java Runtime</label>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  Java Runtime
+                </label>
                 <select
                   value={settings.javaPath}
                   onChange={(e) => {
@@ -258,9 +290,14 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
                 </select>
               </div>
 
-              <div className="chaos-card" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div
+                className="chaos-card"
+                style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}
+              >
                 <div>
-                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>Width</label>
+                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Width
+                  </label>
                   <input
                     type="number"
                     value={settings.resolutionWidth}
@@ -277,7 +314,9 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>Height</label>
+                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Height
+                  </label>
                   <input
                     type="number"
                     value={settings.resolutionHeight}
@@ -293,7 +332,9 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
                     }}
                   />
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 13 }}>
+                <label
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 13 }}
+                >
                   <input
                     type="checkbox"
                     checked={settings.fullscreen}
@@ -311,7 +352,9 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
           {tab === 'jvm' && (
             <>
               <div className="chaos-card">
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>JVM Arguments</label>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  JVM Arguments
+                </label>
                 <input
                   type="text"
                   value={settings.jvmArgs}
@@ -328,7 +371,9 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
               </div>
 
               <div className="chaos-card">
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Game Folder</label>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  Game Folder
+                </label>
                 <input
                   type="text"
                   value={settings.gameDir}
@@ -344,7 +389,10 @@ export const ChaosSettingsView: React.FC<ChaosSettingsViewProps> = ({
                 />
               </div>
 
-              <div className="chaos-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div
+                className="chaos-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+              >
                 <span style={{ fontSize: 13, fontWeight: 600 }}>Enable Modifications</span>
                 <input
                   type="checkbox"
