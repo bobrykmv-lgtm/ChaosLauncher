@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,22 +70,14 @@ pub async fn launch_minecraft(app: AppHandle, payload: LaunchPayload) -> Result<
     let _ = fs::create_dir_all(&logs_dir);
     let latest_log = logs_dir.join("latest.log");
 
-    let client_jar = game_dir
-        .join("versions")
-        .join(&payload.version)
-        .join(format!("{}.jar", payload.version));
+    let client_jar = crate::downloader::ensure_minecraft_client(&app, &game_dir, &payload.version)
+        .await
+        .map_err(|msg| {
+            emit_progress(&app, "Launch error", 100, Some(msg.clone()));
+            msg
+        })?;
 
-    if !client_jar.exists() {
-        let msg = format!(
-            "Missing client jar for version {} at {}",
-            payload.version,
-            client_jar.display()
-        );
-        emit_progress(&app, "Launch error", 100, Some(msg.clone()));
-        return Err(msg);
-    }
-
-    emit_progress(&app, "Preparing JVM & arguments", 60, None);
+    emit_progress(&app, "Preparing JVM & arguments", 65, None);
 
     let java_bin = resolve_java_executable(&payload.java_path);
     let mut cmd = Command::new(&java_bin);
@@ -166,16 +158,11 @@ pub async fn install_catalog_item(
         other => return Err(format!("Unsupported category: {other}")),
     };
 
-    fs::create_dir_all(&target_dir).map_err(|e| format!("Failed to create target folder: {e}"))?;
+    let saved_file =
+        crate::downloader::download_modrinth_project(&item.id, &item.mc_version, &target_dir)
+            .await?;
 
-    let manifest_path = target_dir.join(format!("{}.chaos-item.json", item.id));
-    let content = format!(
-        "{{\"id\":\"{}\",\"title\":\"{}\",\"mcVersion\":\"{}\",\"status\":\"installed\"}}\n",
-        item.id, item.title, item.mc_version
-    );
-    fs::write(&manifest_path, content).map_err(|e| format!("Failed to write item manifest: {e}"))?;
-
-    Ok(format!("Installed {} into {}", item.title, target_dir.display()))
+    Ok(format!("Installed {} -> {}", item.title, saved_file.display()))
 }
 
 #[tauri::command]
