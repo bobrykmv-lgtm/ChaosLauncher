@@ -5,11 +5,11 @@ use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Deserialize, Clone)]
-pub struct LaunchPayload {
+pub struct LaunchOptions {
     pub version: String,
     #[serde(alias = "ramMb")]
     pub ram_mb: u32,
-    #[serde(default)]
+    #[serde(default, alias = "javaPath")]
     pub java_path: String,
     #[serde(default, alias = "javaExecutable")]
     pub java_executable: String,
@@ -63,11 +63,11 @@ fn emit_progress(app: &AppHandle, stage: &str, percent: u8, error: Option<String
     );
 }
 
-fn resolve_java_executable(data: &LaunchPayload) -> String {
-    let candidate = if !data.java_executable.trim().is_empty() {
-        data.java_executable.trim()
+fn resolve_java_executable(opts: &LaunchOptions) -> String {
+    let candidate = if !opts.java_executable.trim().is_empty() {
+        opts.java_executable.trim()
     } else {
-        data.java_path.trim()
+        opts.java_path.trim()
     };
 
     if candidate.is_empty() || candidate.starts_with("Java ") {
@@ -93,18 +93,10 @@ fn build_classpath(artifacts: &crate::downloader::LaunchArtifacts) -> String {
 }
 
 #[tauri::command]
-pub async fn launch_minecraft(
-    app: AppHandle,
-    payload: Option<LaunchPayload>,
-    options: Option<LaunchPayload>,
-) -> Result<String, String> {
-    let data = payload
-        .or(options)
-        .ok_or_else(|| "Missing launch options/payload".to_string())?;
-
+pub async fn launch_minecraft(app: AppHandle, options: LaunchOptions) -> Result<String, String> {
     emit_progress(&app, "Checking game directory & version", 10, None);
 
-    let game_dir = PathBuf::from(&data.game_dir);
+    let game_dir = PathBuf::from(&options.game_dir);
     fs::create_dir_all(&game_dir).map_err(|e| format!("Failed to create game dir: {e}"))?;
 
     let logs_dir = game_dir.join("logs");
@@ -112,7 +104,7 @@ pub async fn launch_minecraft(
     let latest_log = logs_dir.join("latest.log");
 
     let artifacts =
-        crate::downloader::prepare_minecraft_environment(&app, &game_dir, &data.version)
+        crate::downloader::prepare_minecraft_environment(&app, &game_dir, &options.version)
             .await
             .map_err(|msg| {
                 emit_progress(&app, "Launch error", 100, Some(msg.clone()));
@@ -121,19 +113,19 @@ pub async fn launch_minecraft(
 
     emit_progress(&app, "Preparing JVM & arguments", 85, None);
 
-    let java_bin = resolve_java_executable(&data);
+    let java_bin = resolve_java_executable(&options);
     let classpath = build_classpath(&artifacts);
     let assets_dir = game_dir.join("assets");
-    let natives_dir = game_dir.join("natives").join(&data.version);
+    let natives_dir = game_dir.join("natives").join(&options.version);
     let _ = fs::create_dir_all(&natives_dir);
 
     let mut cmd = Command::new(&java_bin);
 
-    cmd.arg(format!("-Xms{}M", data.ram_mb.min(2048)))
-        .arg(format!("-Xmx{}M", data.ram_mb))
+    cmd.arg(format!("-Xms{}M", options.ram_mb.min(2048)))
+        .arg(format!("-Xmx{}M", options.ram_mb))
         .arg(format!("-Djava.library.path={}", natives_dir.display()));
 
-    for arg in data.jvm_args.split_whitespace() {
+    for arg in options.jvm_args.split_whitespace() {
         if !arg.is_empty() {
             cmd.arg(arg);
         }
@@ -143,9 +135,9 @@ pub async fn launch_minecraft(
         .arg(&classpath)
         .arg(&artifacts.main_class)
         .arg("--username")
-        .arg(&data.username)
+        .arg(&options.username)
         .arg("--version")
-        .arg(&data.version)
+        .arg(&options.version)
         .arg("--gameDir")
         .arg(&game_dir)
         .arg("--assetsDir")
@@ -153,15 +145,15 @@ pub async fn launch_minecraft(
         .arg("--assetIndex")
         .arg(&artifacts.asset_index_id)
         .arg("--width")
-        .arg(data.resolution_width.to_string())
+        .arg(options.resolution_width.to_string())
         .arg("--height")
-        .arg(data.resolution_height.to_string());
+        .arg(options.resolution_height.to_string());
 
-    if data.fullscreen {
+    if options.fullscreen {
         cmd.arg("--fullscreen");
     }
 
-    if let Some(addr) = data.server_address {
+    if let Some(addr) = options.server_address {
         if !addr.trim().is_empty() {
             cmd.arg("--server").arg(addr.trim());
         }
@@ -180,9 +172,9 @@ pub async fn launch_minecraft(
                 &latest_log,
                 format!(
                     "Launched Minecraft {} (PID {}) for {}\nJava: {}\nMain class: {}\n",
-                    data.version,
+                    options.version,
                     child.id(),
-                    data.username,
+                    options.username,
                     java_bin,
                     artifacts.main_class
                 ),
@@ -403,7 +395,8 @@ pub async fn download_java(
         .await
         .map_err(|e| format!("Java archive read failed: {e}"))?;
 
-    let base_dir = PathBuf::from(game_dir.unwrap_or_else(|| ".chaoslauncher/instances/default".to_string()));
+    let base_dir =
+        PathBuf::from(game_dir.unwrap_or_else(|| ".chaoslauncher/instances/default".to_string()));
     let java_dir = base_dir.join("java").join(format!("jdk-{major_version}"));
     fs::create_dir_all(&java_dir).map_err(|e| format!("Failed to create Java dir: {e}"))?;
 
