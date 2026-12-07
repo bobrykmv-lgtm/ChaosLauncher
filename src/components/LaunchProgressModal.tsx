@@ -49,7 +49,14 @@ export const LaunchProgressModal: React.FC<LaunchProgressModalProps> = ({
 
         {!errorMessage && (
           <div style={{ marginTop: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 12,
+                marginBottom: 6,
+              }}
+            >
               <span>{stageText}</span>
               <span>{clamped}%</span>
             </div>
