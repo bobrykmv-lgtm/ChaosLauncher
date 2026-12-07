@@ -91,9 +91,13 @@ export const DesiredServersList: React.FC<DesiredServersListProps> = ({
                     </span>
                   )}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{srv.address}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {srv.address}
+                </div>
               </div>
-              <span style={{ fontSize: 11, color: 'var(--accent-secondary)', fontWeight: 600 }}>{srv.tag}</span>
+              <span style={{ fontSize: 11, color: 'var(--accent-secondary)', fontWeight: 600 }}>
+                {srv.tag}
+              </span>
             </button>
           );
         })}
