@@ -1,487 +1,316 @@
-import { useEffect, useState } from "react";
-import { useLauncherState } from "./hooks/useLauncherState";
-import type { ModLoaderType, TabId, ThemeId, VersionCategory } from "./types/launcher";
+import React, { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import './styles/chaos-theme.css';
+import { AppLang, TRANSLATIONS } from './i18n/translations';
+import { soundEngine } from './utils/soundEngine';
+import { HomeView, LaunchState } from './components/HomeView';
+import { ChaosSettingsView, LauncherSettings } from './components/ChaosSettingsView';
+import { CatalogItem, DownloadsView } from './components/DownloadsView';
+import { SkinModelType, WardrobeView } from './components/WardrobeView';
+import { LaunchProgressModal } from './components/LaunchProgressModal';
+import { DEFAULT_DESIRED_SERVERS, DesiredServerItem } from './components/DesiredServersList';
+
+type ActiveRoute = 'home' | 'downloads' | 'wardrobe' | 'settings';
+
+interface LaunchProgressPayload {
+  stage?: string;
+  percent?: number;
+  error?: string | null;
+}
+
+const DEFAULT_SETTINGS: LauncherSettings = {
+  lang: 'uk',
+  soundEnabled: true,
+  soundVolume: 0.35,
+  ramMb: 4096,
+  javaPath: 'Java 21 (Temurin)',
+  minecraftVersion: '1.21.11',
+  resolutionWidth: 1280,
+  resolutionHeight: 720,
+  fullscreen: false,
+  jvmArgs: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled',
+  gameDir: '.chaoslauncher/instances/default',
+  modsEnabled: true,
+  afterLaunchAction: 'hide',
+};
+
+const DEFAULT_CATALOG: CatalogItem[] = [
+  {
+    id: 'sodium',
+    category: 'mods',
+    title: 'Sodium',
+    description: 'Modern rendering engine optimization for Minecraft.',
+    imageUrl: 'https://cdn.modrinth.com/data/AANobbMI/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Fabric / NeoForge',
+    author: 'jellysquid3',
+    loader: 'Fabric',
+  },
+  {
+    id: 'faithless',
+    category: 'resourcepacks',
+    title: 'Faithless Pack',
+    description: 'Crisp medieval-inspired textures.',
+    imageUrl: 'https://cdn.modrinth.com/data/x1hYzC26/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: '1.20 - 1.21.11',
+    resolution: '16x',
+  },
+  {
+    id: 'complementary',
+    category: 'shaders',
+    title: 'Complementary Shaders',
+    description: 'Balanced lighting, water reflections, and shadows.',
+    imageUrl: 'https://cdn.modrinth.com/data/XRFeHIAB/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Iris / OptiFine',
+    requirements: 'GPU with Shader Model 5.0+',
+  },
+  {
+    id: 'chaos-anarchy-pack',
+    category: 'modpacks',
+    title: 'ChaosSMP Performance Pack',
+    description: 'FPS and stability profile tuned for ChaosSMP.',
+    imageUrl: 'https://cdn.modrinth.com/data/AANobbMI/icon.png',
+    mcVersion: '1.21.11',
+    compatibility: 'Fabric',
+    modsList: ['Sodium', 'Lithium', 'FerriteCore', 'Simple Voice Chat'],
+  },
+];
 
 export default function App() {
-  const {
-    activeTab,
-    setActiveTab,
-    config,
-    persistConfig,
-    versions,
-    javaRuntimes,
-    statusMessage,
-    activePid,
-    isLaunching,
-    isBusy,
-    repairReport,
-    t,
-    refreshVersions,
-    refreshJavaRuntimes,
-    installJavaMajor,
-    repairClient,
-    launchGame,
-  } = useLauncherState();
+  const [route, setRoute] = useState<ActiveRoute>('home');
+  const [settings, setSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
+  const [draftSettings, setDraftSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
 
-  const [versionFilter, setVersionFilter] = useState<VersionCategory | "all">("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [username] = useState<string>('Infernus');
+  const [skinUrl, setSkinUrl] = useState<string>('https://minotar.net/skin/Infernus');
+  const [modelType, setModelType] = useState<SkinModelType>('classic');
+
+  const [versions] = useState<string[]>(['1.21.11', '1.21.4', '1.20.4', '1.16.5']);
+  const [availableJava] = useState<string[]>(['Java 21 (Temurin)', 'Java 17 (LTS)', 'Java 8']);
+  const [selectedServer, setSelectedServer] = useState<DesiredServerItem>(DEFAULT_DESIRED_SERVERS[0]);
+
+  const [launchState, setLaunchState] = useState<LaunchState>('ready');
+  const [launchError, setLaunchError] = useState<string | undefined>(undefined);
+  const [progressVisible, setProgressVisible] = useState<boolean>(false);
+  const [progressStage, setProgressStage] = useState<string>('');
+  const [progressPercent, setProgressPercent] = useState<number>(0);
+
+  const [catalog] = useState<CatalogItem[]>(DEFAULT_CATALOG);
+  const [installingId, setInstallingId] = useState<string | null>(null);
+
+  const t = TRANSLATIONS[settings.lang];
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", config.launcher.theme);
-    document.documentElement.classList.toggle("no-animations", !config.launcher.animations);
-  }, [config.launcher.theme, config.launcher.animations]);
+    soundEngine.configure(settings.soundEnabled, settings.soundVolume);
+  }, [settings.soundEnabled, settings.soundVolume]);
 
-  const filteredVersions = versions.filter((v) => {
-    const matchesCategory = versionFilter === "all" || v.category === versionFilter;
-    const matchesQuery = v.id.toLowerCase().includes(searchQuery.trim().toLowerCase());
-    return matchesCategory && matchesQuery;
-  });
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<LaunchProgressPayload>('launch-progress', (event) => {
+      const payload = event.payload;
+      if (typeof payload.stage === 'string') setProgressStage(payload.stage);
+      if (typeof payload.percent === 'number') setProgressPercent(payload.percent);
+      if (payload.error) {
+        setLaunchState('error');
+        setLaunchError(payload.error);
+        soundEngine.play('error');
+      }
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
 
-  const navItems: { id: TabId; label: string }[] = [
-    { id: "home", label: t["nav.home"] || "Головна" },
-    { id: "chaossmp", label: t["nav.chaossmp"] || "ChaosSMP" },
-    { id: "mods", label: t["nav.mods"] || "Моди та збірки" },
-    { id: "java", label: t["nav.java"] || "Java Runtime" },
-    { id: "settings", label: t["nav.settings"] || "Налаштування" },
-  ];
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const navigateTo = (next: ActiveRoute) => {
+    soundEngine.play('tab');
+    if (next === 'settings') {
+      setDraftSettings(settings);
+    }
+    setRoute(next);
+  };
+
+  const handleLaunchMinecraft = async (overrideVersion?: string, serverAddress?: string) => {
+    setLaunchError(undefined);
+    setLaunchState('downloading');
+    setProgressVisible(true);
+    setProgressStage(t.launchStates.downloading);
+    setProgressPercent(25);
+
+    try {
+      setProgressPercent(65);
+      setLaunchState('preparing');
+      setProgressStage(t.launchStates.preparing);
+
+      await invoke('launch_minecraft', {
+        payload: {
+          version: overrideVersion ?? settings.minecraftVersion,
+          ramMb: settings.ramMb,
+          javaPath: settings.javaPath,
+          jvmArgs: settings.jvmArgs,
+          gameDir: settings.gameDir,
+          resolutionWidth: settings.resolutionWidth,
+          resolutionHeight: settings.resolutionHeight,
+          fullscreen: settings.fullscreen,
+          serverAddress: serverAddress ?? selectedServer.address,
+          username,
+        },
+      });
+
+      setProgressPercent(100);
+      setLaunchState('running');
+      soundEngine.play('success');
+      setTimeout(() => setProgressVisible(false), 700);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLaunchState('error');
+      setLaunchError(msg);
+      setProgressVisible(true);
+      soundEngine.play('error');
+    }
+  };
+
+  const handleOpenLog = async () => {
+    try {
+      await invoke('open_latest_log');
+    } catch {
+      // Фолбек, якщо команда ще не додана в src-tauri
+    }
+  };
+
+  const handleSaveSettings = async () => {
+    setSettings(draftSettings);
+    try {
+      await invoke('save_launcher_settings', { settings: draftSettings });
+    } catch {
+      // Фолбек локального стану
+    }
+    setRoute('home');
+  };
+
+  const handleInstallCatalogItem = async (item: CatalogItem) => {
+    setInstallingId(item.id);
+    try {
+      await invoke('install_catalog_item', {
+        item,
+        gameDir: settings.gameDir,
+      });
+    } finally {
+      setInstallingId(null);
+    }
+  };
+
+  const handleUploadSkinFile = (file: File) => {
+    const objectUrl = URL.createObjectURL(file);
+    setSkinUrl(objectUrl);
+  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-app)] text-[var(--text-main)]">
-      <header className="h-14 px-5 border-b border-zinc-800 bg-[var(--bg-surface)] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="font-bold tracking-wide text-lg text-[var(--accent)]">
-            ChaosLauncher
-          </span>
-          <span className="text-xs px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
-            {config.chaosSmp.address || "chaossmpgood.mcsh.gg"}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <label className="text-xs text-zinc-400" htmlFor="nickname-input">
-            {t["launcher.nickname"] || "Нікнейм"}
-          </label>
-          <input
-            id="nickname-input"
-            type="text"
-            value={config.launcher.name}
-            onChange={(e) =>
-              void persistConfig({
-                ...config,
-                launcher: { ...config.launcher, name: e.target.value },
-              })
-            }
-            className="px-2.5 py-1 rounded bg-zinc-900 border border-zinc-700 text-sm w-40 focus:outline-none focus:border-[var(--accent)]"
-          />
-        </div>
-      </header>
-
-      <div className="flex-1 flex min-h-0">
-        <aside className="w-56 border-r border-zinc-800 bg-[var(--bg-surface)] p-3 flex flex-col gap-1">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full text-left px-3 py-2 rounded text-sm font-medium transition ${
-                  active
-                    ? "bg-[var(--accent)] text-zinc-950"
-                    : "text-zinc-300 hover:bg-zinc-800"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-
-          <div className="mt-auto pt-3 border-t border-zinc-800 text-xs text-zinc-400 space-y-1">
-            <div>Версія: {config.minecraft.selectedVersion}</div>
-            <div>RAM: {config.minecraft.allocatedRamMb} MB</div>
-            {activePid !== null && (
-              <div className="text-emerald-400">
-                {t["status.pid"] || "Активний процес"}: PID {activePid}
-              </div>
-            )}
-          </div>
-        </aside>
-
-        <main className="flex-1 p-6 overflow-y-auto space-y-6">
-          {activeTab === "home" && (
-            <section className="space-y-6">
-              <div className="p-6 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-2xl font-bold">{config.chaosSmp.name || "ChaosSMP"}</h1>
-                  <p className="text-sm text-zinc-400 mt-1">
-                    {config.chaosSmp.address} · Версія {config.minecraft.selectedVersion} · Java{" "}
-                    {config.minecraft.selectedJavaVersion}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void repairClient()}
-                    className="px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-sm font-medium disabled:opacity-50"
-                  >
-                    {t["action.repair"] || "Перевірити та відновити збірку"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLaunching}
-                    onClick={() => void launchGame(true)}
-                    className="px-5 py-2.5 rounded-lg bg-[var(--accent)] text-zinc-950 font-semibold text-sm disabled:opacity-50"
-                  >
-                    {isLaunching
-                      ? t["action.launching"] || "Запуск..."
-                      : t["action.playChaosSmp"] || "Грати на ChaosSMP"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLaunching}
-                    onClick={() => void launchGame(false)}
-                    className="px-4 py-2.5 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-sm font-medium disabled:opacity-50"
-                  >
-                    {t["action.play"] || "Запустити гру"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-5 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold">
-                    {t["versions.title"] || "Вибір версії Minecraft"}
-                  </h2>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      placeholder="Пошук версії..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="px-3 py-1.5 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void refreshVersions()}
-                      className="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm"
-                    >
-                      {t["action.refresh"] || "Оновити"}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  {(["all", "release", "snapshot", "old"] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setVersionFilter(cat)}
-                      className={`px-3 py-1 rounded text-xs font-medium ${
-                        versionFilter === cat
-                          ? "bg-[var(--accent)] text-zinc-950"
-                          : "bg-zinc-900 text-zinc-300"
-                      }`}
-                    >
-                      {cat.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-60 overflow-y-auto">
-                  {filteredVersions.map((ver) => {
-                    const selected = config.minecraft.selectedVersion === ver.id;
-                    return (
-                      <button
-                        key={ver.id}
-                        type="button"
-                        onClick={() =>
-                          void persistConfig({
-                            ...config,
-                            minecraft: {
-                              ...config.minecraft,
-                              selectedVersion: ver.id,
-                              versionType: ver.category,
-                              selectedJavaVersion: String(ver.recommendedJava),
-                            },
-                          })
-                        }
-                        className={`p-2 rounded border text-left text-xs ${
-                          selected
-                            ? "border-[var(--accent)] bg-zinc-800 text-[var(--accent)]"
-                            : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700"
-                        }`}
-                      >
-                        <div className="font-semibold">{ver.id}</div>
-                        <div className="text-[10px] text-zinc-400">
-                          {ver.category} · Java {ver.recommendedJava}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {repairReport && (
-                <div className="p-4 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] text-sm space-y-1">
-                  <div className="font-semibold">
-                    {t["repair.reportTitle"] || "Звіт відновлення збірки"}
-                  </div>
-                  <div className="text-zinc-300">{repairReport.summary}</div>
-                  <div className="text-xs text-zinc-400">
-                    Перевірено: {repairReport.checkedFiles} · Відновлено:{" "}
-                    {repairReport.repairedFiles} · Відсутніх ассетів:{" "}
-                    {repairReport.missingAssets}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {activeTab === "chaossmp" && (
-            <section className="p-6 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] space-y-4 max-w-2xl">
-              <h2 className="text-xl font-bold">
-                {t["chaossmp.title"] || "Налаштування сервера ChaosSMP"}
-              </h2>
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Назва сервера</label>
-                  <input
-                    type="text"
-                    value={config.chaosSmp.name}
-                    onChange={(e) =>
-                      void persistConfig({
-                        ...config,
-                        chaosSmp: { ...config.chaosSmp, name: e.target.value },
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Адреса сервера</label>
-                  <input
-                    type="text"
-                    value={config.chaosSmp.address}
-                    onChange={(e) =>
-                      void persistConfig({
-                        ...config,
-                        chaosSmp: { ...config.chaosSmp, address: e.target.value },
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                  />
-                </div>
-                <label className="flex items-center gap-2 text-sm text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={config.chaosSmp.autoAddToServerList}
-                    onChange={(e) =>
-                      void persistConfig({
-                        ...config,
-                        chaosSmp: {
-                          ...config.chaosSmp,
-                          autoAddToServerList: e.target.checked,
-                        },
-                      })
-                    }
-                  />
-                  Автоматично додавати ChaosSMP у `servers.dat` перед запуском
-                </label>
-              </div>
-            </section>
-          )}
-
-          {activeTab === "mods" && (
-            <section className="p-6 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] space-y-4 max-w-2xl">
-              <h2 className="text-xl font-bold">Моди та завантажувач</h2>
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Mod Loader</label>
-                <select
-                  value={config.minecraft.modLoader}
-                  onChange={(e) =>
-                    void persistConfig({
-                      ...config,
-                      minecraft: {
-                        ...config.minecraft,
-                        modLoader: e.target.value as ModLoaderType,
-                      },
-                    })
-                  }
-                  className="px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                >
-                  {(["vanilla", "fabric", "forge", "neoforge", "quilt"] as ModLoaderType[]).map(
-                    (loader) => (
-                      <option key={loader} value={loader}>
-                        {loader}
-                      </option>
-                    )
-                  )}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">JVM аргументи</label>
-                <input
-                  type="text"
-                  value={config.minecraft.jvmArgs}
-                  onChange={(e) =>
-                    void persistConfig({
-                      ...config,
-                      minecraft: { ...config.minecraft, jvmArgs: e.target.value },
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                />
-              </div>
-            </section>
-          )}
-
-          {activeTab === "java" && (
-            <section className="p-6 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold">Java Runtime (8 / 17 / 21 / 25)</h2>
-                <button
-                  type="button"
-                  onClick={() => void refreshJavaRuntimes()}
-                  className="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm"
-                >
-                  Оновити список
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {[8, 17, 21, 25].map((major) => (
-                  <button
-                    key={major}
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void installJavaMajor(major)}
-                    className="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm disabled:opacity-50"
-                  >
-                    Підготувати Java {major}
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-2">
-                {javaRuntimes.map((rt) => (
-                  <div
-                    key={`${rt.major}-${rt.path}`}
-                    className="p-3 rounded bg-zinc-900 border border-zinc-800 flex items-center justify-between text-sm"
-                  >
-                    <div>
-                      <span className="font-semibold">Java {rt.major}</span>{" "}
-                      <span className="text-xs text-zinc-400">({rt.version})</span>
-                      <div className="text-xs text-zinc-500">{rt.path}</div>
-                    </div>
-                    <span
-                      className={`text-xs px-2 py-0.5 rounded ${
-                        rt.installed
-                          ? "bg-emerald-950 text-emerald-400"
-                          : "bg-zinc-800 text-zinc-400"
-                      }`}
-                    >
-                      {rt.installed ? "Встановлено" : "Не встановлено"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {activeTab === "settings" && (
-            <section className="p-6 rounded-xl border border-zinc-800 bg-[var(--bg-surface)] space-y-4 max-w-2xl">
-              <h2 className="text-xl font-bold">Налаштування лаунчера</h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Мова інтерфейсу</label>
-                  <select
-                    value={config.launcher.language}
-                    onChange={(e) =>
-                      void persistConfig({
-                        ...config,
-                        launcher: {
-                          ...config.launcher,
-                          language: e.target.value as "uk" | "ru" | "en",
-                        },
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                  >
-                    <option value="uk">Українська</option>
-                    <option value="ru">Русский</option>
-                    <option value="en">English</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Тема оформлення</label>
-                  <select
-                    value={config.launcher.theme}
-                    onChange={(e) =>
-                      void persistConfig({
-                        ...config,
-                        launcher: {
-                          ...config.launcher,
-                          theme: e.target.value as ThemeId,
-                        },
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                  >
-                    <option value="chaos-dark">Chaos Dark</option>
-                    <option value="midnight-slate">Midnight Slate</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">
-                    Виділена пам'ять RAM (MB)
-                  </label>
-                  <input
-                    type="number"
-                    min={1024}
-                    max={32768}
-                    step={512}
-                    value={config.minecraft.allocatedRamMb}
-                    onChange={(e) =>
-                      void persistConfig({
-                        ...config,
-                        minecraft: {
-                          ...config.minecraft,
-                          allocatedRamMb: Number(e.target.value) || 4096,
-                        },
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded bg-zinc-900 border border-zinc-700 text-sm"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-sm text-zinc-300">
-                <input
-                  type="checkbox"
-                  checked={config.launcher.animations}
-                  onChange={(e) =>
-                    void persistConfig({
-                      ...config,
-                      launcher: { ...config.launcher, animations: e.target.checked },
-                    })
-                  }
-                />
-                Увімкнути анімації інтерфейсу
-              </label>
-            </section>
-          )}
-        </main>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {/* Компактна верхня навігація між розділами */}
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          padding: '10px 22px 0',
+          flexWrap: 'wrap',
+        }}
+      >
+        {(
+          [
+            { id: 'home', label: t.navHome },
+            { id: 'downloads', label: t.navDownloads },
+            { id: 'wardrobe', label: t.navWardrobe },
+            { id: 'settings', label: t.navSettings },
+          ] as const
+        ).map((nav) => (
+          <button
+            key={nav.id}
+            type="button"
+            className="chaos-btn"
+            style={{
+              borderColor: route === nav.id ? 'var(--border-accent)' : undefined,
+              background: route === nav.id ? 'rgba(255, 107, 53, 0.18)' : undefined,
+            }}
+            onClick={() => navigateTo(nav.id)}
+          >
+            {nav.label}
+          </button>
+        ))}
       </div>
 
-      <footer className="h-8 px-5 border-t border-zinc-800 bg-[var(--bg-surface)] flex items-center justify-between text-xs text-zinc-400">
-        <span>{statusMessage}</span>
-        <span>ChaosLauncher v0.1.0</span>
-      </footer>
+      {route === 'home' && (
+        <HomeView
+          lang={settings.lang}
+          username={username}
+          avatarUrl={`https://minotar.net/avatar/${encodeURIComponent(username)}/64`}
+          versions={versions}
+          selectedVersion={settings.minecraftVersion}
+          onSelectVersion={(v) => setSettings((prev) => ({ ...prev, minecraftVersion: v }))}
+          javaInfo={settings.javaPath}
+          launchState={launchState}
+          launchError={launchError}
+          onLaunch={() => handleLaunchMinecraft()}
+          onOpenSettings={() => navigateTo('settings')}
+          onOpenLog={handleOpenLog}
+          selectedServerId={selectedServer.id}
+          onSelectServer={(srv) => setSelectedServer(srv)}
+        />
+      )}
+
+      {route === 'downloads' && (
+        <DownloadsView
+          lang={settings.lang}
+          items={catalog}
+          installingId={installingId}
+          onInstallItem={handleInstallCatalogItem}
+          onLaunchModpackProfile={(pack) => handleLaunchMinecraft(pack.mcVersion)}
+          onBack={() => navigateTo('home')}
+        />
+      )}
+
+      {route === 'wardrobe' && (
+        <WardrobeView
+          lang={settings.lang}
+          username={username}
+          skinUrl={skinUrl}
+          modelType={modelType}
+          onChangeSkinUrl={(url) => {
+            if (url) setSkinUrl(url);
+          }}
+          onUploadSkinFile={handleUploadSkinFile}
+          onChangeModelType={(m) => setModelType(m)}
+          onBack={() => navigateTo('home')}
+        />
+      )}
+
+      {route === 'settings' && (
+        <ChaosSettingsView
+          settings={draftSettings}
+          availableJava={availableJava}
+          availableVersions={versions}
+          onChange={setDraftSettings}
+          onSave={handleSaveSettings}
+          onBack={() => navigateTo('home')}
+        />
+      )}
+
+      <LaunchProgressModal
+        lang={settings.lang}
+        visible={progressVisible}
+        stageText={progressStage}
+        progressPercent={progressPercent}
+        errorMessage={launchState === 'error' ? launchError : null}
+        onOpenLog={handleOpenLog}
+        onClose={() => setProgressVisible(false)}
+      />
     </div>
   );
 }
