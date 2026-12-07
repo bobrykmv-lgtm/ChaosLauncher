@@ -25,6 +25,8 @@ interface LaunchProgressPayload {
   error?: string | null;
 }
 
+const SETTINGS_STORAGE_KEY = 'chaoslauncher_settings_v1';
+
 const DEFAULT_SETTINGS: LauncherSettings = {
   lang: 'uk',
   soundEnabled: true,
@@ -76,8 +78,20 @@ async function downloadDirectFromModrinth(item: CatalogItem): Promise<string> {
 
 export default function App() {
   const [route, setRoute] = useState<ActiveRoute>('home');
-  const [settings, setSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
-  const [draftSettings, setDraftSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<LauncherSettings>(() => {
+    try {
+      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (raw) {
+        return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<LauncherSettings>) };
+      }
+    } catch {
+      // ігноруємо помилку localStorage
+    }
+    return DEFAULT_SETTINGS;
+  });
+  const [draftSettings, setDraftSettings] = useState<LauncherSettings>(settings);
+  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
+  const [downloadingJavaMajor, setDownloadingJavaMajor] = useState<number | null>(null);
 
   const [username] = useState<string>('Infernus');
   const [skinUrl, setSkinUrl] = useState<string>('https://minotar.net/skin/Infernus');
@@ -107,6 +121,17 @@ export default function App() {
     fetchAllReleaseMinecraftVersions(false).then((allVersions) => {
       setVersions(allVersions);
     });
+
+    invoke<LauncherSettings | null>('load_launcher_settings')
+      .then((loaded) => {
+        if (loaded && typeof loaded === 'object') {
+          const merged = { ...DEFAULT_SETTINGS, ...loaded };
+          setSettings(merged);
+          setDraftSettings(merged);
+          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+        }
+      })
+      .catch(() => {});
 
     invoke<string[]>('detect_java_runtimes')
       .then((detected) => {
@@ -142,6 +167,7 @@ export default function App() {
 
   const navigateTo = (next: ActiveRoute) => {
     soundEngine.play('tab');
+    setSettingsNotice(null);
     if (next === 'settings') {
       setDraftSettings(settings);
     }
@@ -155,16 +181,17 @@ export default function App() {
     setProgressStage(t.launchStates.downloading);
     setProgressPercent(25);
 
-    const launchData = {
+    const launchOptions = {
       version: overrideVersion ?? settings.minecraftVersion,
-      ramMb: settings.ramMb,
-      javaPath: settings.javaPath,
-      jvmArgs: settings.jvmArgs,
-      gameDir: settings.gameDir,
-      resolutionWidth: settings.resolutionWidth,
-      resolutionHeight: settings.resolutionHeight,
+      ram_mb: settings.ramMb,
+      java_path: settings.javaPath,
+      java_executable: settings.javaPath,
+      jvm_args: settings.jvmArgs,
+      game_dir: settings.gameDir,
+      resolution_width: settings.resolutionWidth,
+      resolution_height: settings.resolutionHeight,
       fullscreen: settings.fullscreen,
-      serverAddress: serverAddress ?? selectedServer.address,
+      server_address: serverAddress ?? selectedServer.address,
       username,
     };
 
@@ -173,16 +200,7 @@ export default function App() {
       setLaunchState('preparing');
       setProgressStage(t.launchStates.preparing);
 
-      try {
-        await invoke('launch_minecraft', { payload: launchData });
-      } catch (firstErr) {
-        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-        if (msg.includes('missing required key options')) {
-          await invoke('launch_minecraft', { options: launchData });
-        } else {
-          throw firstErr;
-        }
-      }
+      await invoke('launch_minecraft', { options: launchOptions });
 
       setProgressPercent(100);
       setLaunchState('running');
@@ -205,14 +223,50 @@ export default function App() {
     }
   };
 
-  const handleSaveSettings = async () => {
-    setSettings(draftSettings);
+  const persistSettings = async (nextSettings: LauncherSettings) => {
+    setSettings(nextSettings);
     try {
-      await invoke('save_launcher_settings', { settings: draftSettings });
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(nextSettings));
     } catch {
       // Фолбек
     }
-    setRoute('home');
+    try {
+      await invoke('save_launcher_settings', { settings: nextSettings });
+    } catch {
+      // Фолбек
+    }
+  };
+
+  const handleSaveSettings = async (nextDraft?: LauncherSettings) => {
+    const target = nextDraft ?? draftSettings;
+    await persistSettings(target);
+    soundEngine.play('confirm');
+    setSettingsNotice('Налаштування збережено');
+  };
+
+  const handleDownloadJava = async (majorVersion: number) => {
+    setDownloadingJavaMajor(majorVersion);
+    setSettingsNotice(`Завантаження Java ${majorVersion}...`);
+    try {
+      const installedPath = await invoke<string>('download_java', {
+        majorVersion,
+        major_version: majorVersion,
+        gameDir: draftSettings.gameDir,
+        game_dir: draftSettings.gameDir,
+      });
+      setAvailableJava((prev) => Array.from(new Set([installedPath, ...prev])));
+      const updated = { ...draftSettings, javaPath: installedPath };
+      setDraftSettings(updated);
+      await persistSettings(updated);
+      soundEngine.play('success');
+      setSettingsNotice(`Java ${majorVersion} встановлено: ${installedPath}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      soundEngine.play('error');
+      setSettingsNotice(`Помилка завантаження Java: ${msg}`);
+    } finally {
+      setDownloadingJavaMajor(null);
+    }
   };
 
   const handleInstallCatalogItem = async (item: CatalogItem) => {
@@ -285,7 +339,10 @@ export default function App() {
           avatarUrl={`https://minotar.net/avatar/${encodeURIComponent(username)}/64`}
           versions={versions}
           selectedVersion={settings.minecraftVersion}
-          onSelectVersion={(v) => setSettings((prev) => ({ ...prev, minecraftVersion: v }))}
+          onSelectVersion={(v) => {
+            const next = { ...settings, minecraftVersion: v };
+            void persistSettings(next);
+          }}
           javaInfo={settings.javaPath}
           launchState={launchState}
           launchError={launchError}
@@ -325,14 +382,79 @@ export default function App() {
       )}
 
       {route === 'settings' && (
-        <ChaosSettingsView
-          settings={draftSettings}
-          availableJava={availableJava}
-          availableVersions={versions}
-          onChange={setDraftSettings}
-          onSave={handleSaveSettings}
-          onBack={() => navigateTo('home')}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div
+            className="chaos-panel"
+            style={{
+              margin: '10px 22px 0',
+              padding: '10px 16px',
+              display: 'flex',
+              gap: 10,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="chaos-btn"
+                disabled={downloadingJavaMajor !== null}
+                onClick={() => handleDownloadJava(21)}
+              >
+                {downloadingJavaMajor === 21 ? 'Завантаження Java 21...' : 'Скачати Java 21'}
+              </button>
+              <button
+                type="button"
+                className="chaos-btn"
+                disabled={downloadingJavaMajor !== null}
+                onClick={() => handleDownloadJava(17)}
+              >
+                {downloadingJavaMajor === 17 ? 'Завантаження Java 17...' : 'Скачати Java 17'}
+              </button>
+              <button
+                type="button"
+                className="chaos-btn"
+                disabled={downloadingJavaMajor !== null}
+                onClick={() => handleDownloadJava(8)}
+              >
+                {downloadingJavaMajor === 8 ? 'Завантаження Java 8...' : 'Скачати Java 8'}
+              </button>
+              <button
+                type="button"
+                className="chaos-btn"
+                style={{
+                  borderColor: 'var(--border-accent)',
+                  background: 'rgba(255, 107, 53, 0.18)',
+                }}
+                onClick={() => handleSaveSettings()}
+              >
+                Зберегти налаштування
+              </button>
+            </div>
+
+            {settingsNotice && (
+              <span style={{ fontSize: 12, color: 'var(--accent-secondary)' }}>
+                {settingsNotice}
+              </span>
+            )}
+          </div>
+
+          <ChaosSettingsView
+            settings={draftSettings}
+            availableJava={availableJava}
+            availableVersions={versions}
+            onChange={(next) => {
+              setDraftSettings(next);
+              setSettingsNotice(null);
+            }}
+            onSave={() => {
+              void handleSaveSettings();
+              setRoute('home');
+            }}
+            onBack={() => navigateTo('home')}
+          />
+        </div>
       )}
 
       <LaunchProgressModal
