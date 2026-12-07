@@ -13,40 +13,36 @@ export interface CatalogItem {
   mcVersion: string;
   compatibility: string;
   author?: string;
-  loader?: string;
-  resolution?: string;
-  requirements?: string;
-  modsList?: string[];
-  screenshots?: string[];
 }
 
 interface DownloadsViewProps {
   lang: AppLang;
   items: CatalogItem[];
   installingId?: string | null;
+  installedIds?: Record<string, boolean>;
+  statusMessage?: string | null;
   onInstallItem: (item: CatalogItem) => Promise<void> | void;
-  onLaunchModpackProfile?: (item: CatalogItem) => void;
   onBack: () => void;
 }
 
 const TAB_LABELS: Record<AppLang, Record<DownloadCategory, string>> = {
   uk: {
-    mods: 'Завантажити моди',
-    resourcepacks: 'Завантажити ресурспаки',
-    shaders: 'Завантажити шейдери',
-    modpacks: 'Завантажити модпаки',
+    mods: 'Моди',
+    resourcepacks: 'Ресурс-паки',
+    shaders: 'Шейдери',
+    modpacks: 'Модпаки',
   },
   ru: {
-    mods: 'Скачать моды',
-    resourcepacks: 'Скачать ресурспаки',
-    shaders: 'Скачать шейдеры',
-    modpacks: 'Скачать модпаки',
+    mods: 'Моды',
+    resourcepacks: 'Ресурс-паки',
+    shaders: 'Шейдеры',
+    modpacks: 'Модпаки',
   },
   en: {
-    mods: 'Download Mods',
-    resourcepacks: 'Download Resource Packs',
-    shaders: 'Download Shaders',
-    modpacks: 'Download Modpacks',
+    mods: 'Mods',
+    resourcepacks: 'Resource Packs',
+    shaders: 'Shaders',
+    modpacks: 'Modpacks',
   },
 };
 
@@ -54,34 +50,26 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   lang,
   items,
   installingId,
+  installedIds = {},
+  statusMessage,
   onInstallItem,
-  onLaunchModpackProfile,
   onBack,
 }) => {
   const [activeTab, setActiveTab] = useState<DownloadCategory>('mods');
   const [query, setQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'version'>('name');
-  const [visibleCount, setVisibleCount] = useState(12);
   const t = TRANSLATIONS[lang];
 
-  const filteredItems = useMemo(() => {
+  const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items
-      .filter((it) => it.category === activeTab)
-      .filter(
-        (it) =>
-          !q ||
-          it.title.toLowerCase().includes(q) ||
-          it.description.toLowerCase().includes(q)
-      )
-      .sort((a, b) =>
-        sortBy === 'name'
-          ? a.title.localeCompare(b.title)
-          : b.mcVersion.localeCompare(a.mcVersion)
-      );
-  }, [items, activeTab, query, sortBy]);
-
-  const visibleItems = filteredItems.slice(0, visibleCount);
+    return items.filter(
+      (item) =>
+        item.category === activeTab &&
+        (!q ||
+          item.title.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          (item.author && item.author.toLowerCase().includes(q)))
+    );
+  }, [items, activeTab, query]);
 
   return (
     <div className="chaos-shell chaos-fade-in">
@@ -93,6 +81,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 12,
+          flexWrap: 'wrap',
         }}
       >
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -108,7 +97,6 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               onClick={() => {
                 soundEngine.play('tab');
                 setActiveTab(cat);
-                setVisibleCount(12);
               }}
             >
               {TAB_LABELS[lang][cat]}
@@ -128,12 +116,12 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         </button>
       </header>
 
-      <div className="chaos-panel" style={{ padding: 14, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+      <div className="chaos-panel" style={{ padding: 14, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search..."
+          placeholder="Пошук / Search..."
           style={{
             flex: 1,
             minWidth: 200,
@@ -144,34 +132,22 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             padding: '8px 12px',
           }}
         />
-        <select
-          value={sortBy}
-          onChange={(e) => {
-            soundEngine.play('tab');
-            setSortBy(e.target.value as 'name' | 'version');
-          }}
-          style={{
-            background: 'rgba(12, 16, 25, 0.95)',
-            color: 'var(--text-primary)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 10,
-            padding: '8px 12px',
-          }}
-        >
-          <option value="name">A–Z</option>
-          <option value="version">MC Version</option>
-        </select>
+        {statusMessage && (
+          <span style={{ fontSize: 12, color: 'var(--accent-secondary)' }}>{statusMessage}</span>
+        )}
       </div>
 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
           gap: 14,
         }}
       >
         {visibleItems.map((item) => {
           const isBusy = installingId === item.id;
+          const isInstalled = Boolean(installedIds[item.id]);
+
           return (
             <article
               key={item.id}
@@ -182,82 +158,41 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 src={item.imageUrl}
                 alt={item.title}
                 loading="lazy"
-                style={{ width: '100%', height: 135, objectFit: 'cover', borderRadius: 10 }}
+                style={{ width: '100%', height: 130, objectFit: 'cover', borderRadius: 10 }}
               />
               <div style={{ fontWeight: 700, fontSize: 15 }}>{item.title}</div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{item.description}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                MC {item.mcVersion} • {item.compatibility}
+                {item.author ? ` • ${item.author}` : ''}
+              </div>
 
-              <div
+              <button
+                type="button"
+                className="chaos-launch-btn"
                 style={{
-                  fontSize: 11,
-                  color: 'var(--text-secondary)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
+                  marginTop: 'auto',
+                  minWidth: 0,
+                  padding: '10px 14px',
+                  fontSize: 13,
+                }}
+                disabled={isBusy}
+                onClick={async () => {
+                  soundEngine.play('confirm');
+                  try {
+                    await onInstallItem(item);
+                    soundEngine.play('success');
+                  } catch {
+                    soundEngine.play('error');
+                  }
                 }}
               >
-                <span>MC: {item.mcVersion}</span>
-                <span>{item.compatibility}</span>
-                {item.author && <span>Author: {item.author}</span>}
-                {item.loader && <span>Loader: {item.loader}</span>}
-                {item.resolution && <span>Resolution: {item.resolution}</span>}
-                {item.requirements && <span>Req: {item.requirements}</span>}
-                {item.modsList && item.modsList.length > 0 && (
-                  <span>Mods: {item.modsList.length}</span>
-                )}
-              </div>
-
-              <div style={{ marginTop: 'auto', display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="chaos-launch-btn"
-                  style={{ flex: 1, minWidth: 0, padding: '10px 12px', fontSize: 13 }}
-                  disabled={isBusy}
-                  onClick={async () => {
-                    soundEngine.play('confirm');
-                    try {
-                      await onInstallItem(item);
-                      soundEngine.play('success');
-                    } catch {
-                      soundEngine.play('error');
-                    }
-                  }}
-                >
-                  {isBusy ? '...' : 'Install'}
-                </button>
-
-                {item.category === 'modpacks' && onLaunchModpackProfile && (
-                  <button
-                    type="button"
-                    className="chaos-btn"
-                    onClick={() => {
-                      soundEngine.play('confirm');
-                      onLaunchModpackProfile(item);
-                    }}
-                  >
-                    Run
-                  </button>
-                )}
-              </div>
+                {isBusy ? 'Скачування...' : isInstalled ? 'Скачати ще раз' : 'Скачати'}
+              </button>
             </article>
           );
         })}
       </div>
-
-      {visibleItems.length < filteredItems.length && (
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <button
-            type="button"
-            className="chaos-btn"
-            onClick={() => {
-              soundEngine.play('click');
-              setVisibleCount((prev) => prev + 12);
-            }}
-          >
-            + ({visibleItems.length}/{filteredItems.length})
-          </button>
-        </div>
-      )}
     </div>
   );
 };
