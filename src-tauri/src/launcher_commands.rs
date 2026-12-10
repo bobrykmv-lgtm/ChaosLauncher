@@ -1,12 +1,17 @@
 use serde::{Deserialize, Serialize};
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct LaunchOptions {
     pub version: String,
+    #[serde(default, alias = "mainClass")]
+    pub main_class: Option<String>,
     #[serde(default, alias = "clientJarPath")]
     pub client_jar_path: String,
     #[serde(alias = "ramMb")]
@@ -119,6 +124,14 @@ pub async fn launch_minecraft(app: AppHandle, options: LaunchOptions) -> Result<
                 msg
             })?;
 
+    let resolved_main_class = if !artifacts.main_class.trim().is_empty() {
+        artifacts.main_class.clone()
+    } else if let Some(mc) = options.main_class.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        mc.to_string()
+    } else {
+        "net.minecraft.client.main.Main".to_string()
+    };
+
     emit_progress(&app, "Preparing JVM & arguments", 85, None);
 
     let java_bin = resolve_java_executable(&options);
@@ -141,7 +154,7 @@ pub async fn launch_minecraft(app: AppHandle, options: LaunchOptions) -> Result<
 
     cmd.arg("-cp")
         .arg(&classpath)
-        .arg(&artifacts.main_class)
+        .arg(&resolved_main_class)
         .arg("--username")
         .arg(&options.username)
         .arg("--version")
@@ -184,7 +197,7 @@ pub async fn launch_minecraft(app: AppHandle, options: LaunchOptions) -> Result<
                     child.id(),
                     options.username,
                     java_bin,
-                    artifacts.main_class
+                    resolved_main_class
                 ),
             );
             emit_progress(&app, "Minecraft started", 100, None);
@@ -197,6 +210,86 @@ pub async fn launch_minecraft(app: AppHandle, options: LaunchOptions) -> Result<
             Err(msg)
         }
     }
+}
+
+fn compute_salted_digest(salt: &str, password: &str) -> String {
+    let mut acc: u128 = 0xcbf29ce484222325;
+    for round in 0..4096u64 {
+        let mut h = DefaultHasher::new();
+        acc.hash(&mut h);
+        salt.hash(&mut h);
+        password.hash(&mut h);
+        round.hash(&mut h);
+        let part = h.finish() as u128;
+        acc = acc.rotate_left(13) ^ part.wrapping_mul(0x9e3779b97f4a7c15);
+    }
+    format!("{acc:032x}")
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+#[tauri::command]
+pub async fn hash_account_password(password: String) -> Result<String, String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| format!("Clock error: {e}"))?
+        .as_nanos();
+    let salt = format!("{nanos:032x}");
+    let digest = compute_salted_digest(&salt, &password);
+    Ok(format!("{salt}${digest}"))
+}
+
+#[tauri::command]
+pub async fn verify_account_password(password: String, password_hash: String) -> Result<bool, String> {
+    let mut parts = password_hash.split('$');
+    let (Some(salt), Some(expected), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Ok(false);
+    };
+    let actual = compute_salted_digest(salt, &password);
+    Ok(constant_time_eq(&actual, expected))
+}
+
+fn accounts_file_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let mut path = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Cannot resolve app config dir: {e}"))?;
+    fs::create_dir_all(&path).map_err(|e| format!("Cannot create config dir: {e}"))?;
+    path.push("accounts.json");
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn save_launcher_accounts(
+    app: AppHandle,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    let path = accounts_file_path(&app)?;
+    let serialized =
+        serde_json::to_string_pretty(&payload).map_err(|e| format!("Serialize error: {e}"))?;
+    fs::write(&path, serialized).map_err(|e| format!("Write accounts error: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn load_launcher_accounts(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    let path = accounts_file_path(&app)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read accounts error: {e}"))?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("Parse accounts error: {e}"))?;
+    Ok(Some(parsed))
 }
 
 #[tauri::command]
