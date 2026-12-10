@@ -25,7 +25,16 @@ interface LaunchProgressPayload {
   error?: string | null;
 }
 
+export interface LauncherAccount {
+  id: string;
+  username: string;
+  passwordHash?: string;
+  skinUrl: string;
+  modelType: SkinModelType;
+}
+
 const SETTINGS_STORAGE_KEY = 'chaoslauncher_settings_v1';
+const ACCOUNTS_STORAGE_KEY = 'chaoslauncher_accounts_v1';
 
 const DEFAULT_SETTINGS: LauncherSettings = {
   lang: 'uk',
@@ -42,6 +51,45 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   modsEnabled: true,
   afterLaunchAction: 'hide',
 };
+
+const DEFAULT_ACCOUNTS: LauncherAccount[] = [
+  {
+    id: 'acc-infernus',
+    username: 'Infernus',
+    skinUrl: 'https://minotar.net/skin/Infernus',
+    modelType: 'classic',
+  },
+];
+
+async function hashPasswordClientFallback(password: string): Promise<string> {
+  const enc = new TextEncoder();
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = Array.from(saltBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(`${saltHex}:${password}`));
+  const hashHex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `${saltHex}$${hashHex}`;
+}
+
+async function verifyPasswordClientFallback(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split('$');
+  if (parts.length !== 2) return false;
+  const [saltHex, expectedHex] = parts;
+  const enc = new TextEncoder();
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(`${saltHex}:${password}`));
+  const actualHex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  if (actualHex.length !== expectedHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actualHex.length; i += 1) {
+    diff |= actualHex.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 async function downloadDirectFromModrinth(item: CatalogItem): Promise<string> {
   const res = await fetch(
@@ -93,9 +141,47 @@ export default function App() {
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [downloadingJavaMajor, setDownloadingJavaMajor] = useState<number | null>(null);
 
-  const [username] = useState<string>('Infernus');
-  const [skinUrl, setSkinUrl] = useState<string>('https://minotar.net/skin/Infernus');
-  const [modelType, setModelType] = useState<SkinModelType>('classic');
+  const [accounts, setAccounts] = useState<LauncherAccount[]>(() => {
+    try {
+      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { accounts?: LauncherAccount[] };
+        if (Array.isArray(parsed.accounts) && parsed.accounts.length > 0) {
+          return parsed.accounts;
+        }
+      }
+    } catch {
+      // ігноруємо помилку localStorage
+    }
+    return DEFAULT_ACCOUNTS;
+  });
+
+  const [activeAccountId, setActiveAccountId] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { activeAccountId?: string; accounts?: LauncherAccount[] };
+        if (parsed.activeAccountId && parsed.accounts?.some((a) => a.id === parsed.activeAccountId)) {
+          return parsed.activeAccountId;
+        }
+      }
+    } catch {
+      // ігноруємо помилку localStorage
+    }
+    return DEFAULT_ACCOUNTS[0].id;
+  });
+
+  const [newNick, setNewNick] = useState<string>('');
+  const [newPassword, setNewPassword] = useState<string>('');
+  const [unlockTargetAccount, setUnlockTargetAccount] = useState<LauncherAccount | null>(null);
+  const [unlockPasswordInput, setUnlockPasswordInput] = useState<string>('');
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+
+  const activeAccount =
+    accounts.find((acc) => acc.id === activeAccountId) ?? accounts[0] ?? DEFAULT_ACCOUNTS[0];
+  const username = activeAccount.username;
+  const skinUrl = activeAccount.skinUrl;
+  const modelType = activeAccount.modelType;
 
   const [versions, setVersions] = useState<string[]>(FALLBACK_MC_VERSIONS);
   const [availableJava, setAvailableJava] = useState<string[]>(JAVA_PRESETS);
@@ -118,6 +204,17 @@ export default function App() {
   }, [settings.soundEnabled, settings.soundVolume]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(
+        ACCOUNTS_STORAGE_KEY,
+        JSON.stringify({ accounts, activeAccountId: activeAccount.id })
+      );
+    } catch {
+      // ігноруємо помилку localStorage
+    }
+  }, [accounts, activeAccount.id]);
+
+  useEffect(() => {
     fetchAllReleaseMinecraftVersions(false).then((allVersions) => {
       setVersions(allVersions);
     });
@@ -129,6 +226,24 @@ export default function App() {
           setSettings(merged);
           setDraftSettings(merged);
           localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+        }
+      })
+      .catch(() => {});
+
+    invoke<{ accounts?: LauncherAccount[]; activeAccountId?: string } | null>('load_launcher_accounts')
+      .then((loadedAccounts) => {
+        if (
+          loadedAccounts &&
+          Array.isArray(loadedAccounts.accounts) &&
+          loadedAccounts.accounts.length > 0
+        ) {
+          setAccounts(loadedAccounts.accounts);
+          if (
+            loadedAccounts.activeAccountId &&
+            loadedAccounts.accounts.some((a) => a.id === loadedAccounts.activeAccountId)
+          ) {
+            setActiveAccountId(loadedAccounts.activeAccountId);
+          }
         }
       })
       .catch(() => {});
@@ -165,6 +280,133 @@ export default function App() {
     };
   }, []);
 
+  const persistAccountsState = async (nextAccounts: LauncherAccount[], nextActiveId: string) => {
+    setAccounts(nextAccounts);
+    setActiveAccountId(nextActiveId);
+    try {
+      localStorage.setItem(
+        ACCOUNTS_STORAGE_KEY,
+        JSON.stringify({ accounts: nextAccounts, activeAccountId: nextActiveId })
+      );
+    } catch {
+      // Фолбек
+    }
+    try {
+      await invoke('save_launcher_accounts', {
+        payload: { accounts: nextAccounts, activeAccountId: nextActiveId },
+      });
+    } catch {
+      // Фолбек
+    }
+  };
+
+  const handleAddAccount = async () => {
+    const trimmedNick = newNick.trim();
+    if (!trimmedNick) {
+      setAccountNotice('Введіть нік акаунта');
+      soundEngine.play('error');
+      return;
+    }
+
+    let passwordHash: string | undefined;
+    if (newPassword.length > 0) {
+      try {
+        passwordHash = await invoke<string>('hash_account_password', { password: newPassword });
+      } catch {
+        passwordHash = await hashPasswordClientFallback(newPassword);
+      }
+    }
+
+    const created: LauncherAccount = {
+      id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      username: trimmedNick,
+      passwordHash,
+      skinUrl: `https://minotar.net/skin/${encodeURIComponent(trimmedNick)}`,
+      modelType: 'classic',
+    };
+
+    const nextAccounts = [...accounts, created];
+    await persistAccountsState(nextAccounts, created.id);
+    setNewNick('');
+    setNewPassword('');
+    setUnlockTargetAccount(null);
+    setUnlockPasswordInput('');
+    soundEngine.play('confirm');
+    setAccountNotice(`Додано та обрано акаунт: ${trimmedNick}`);
+  };
+
+  const handleSelectAccount = (target: LauncherAccount) => {
+    if (target.id === activeAccount.id) return;
+    if (target.passwordHash) {
+      setUnlockTargetAccount(target);
+      setUnlockPasswordInput('');
+      setAccountNotice(`Введіть пароль для акаунта ${target.username}`);
+      return;
+    }
+    setUnlockTargetAccount(null);
+    setUnlockPasswordInput('');
+    void persistAccountsState(accounts, target.id);
+    soundEngine.play('confirm');
+    setAccountNotice(`Активний акаунт: ${target.username}`);
+  };
+
+  const handleConfirmAccountPassword = async () => {
+    if (!unlockTargetAccount || !unlockTargetAccount.passwordHash) return;
+    let valid = false;
+    try {
+      valid = await invoke<boolean>('verify_account_password', {
+        password: unlockPasswordInput,
+        passwordHash: unlockTargetAccount.passwordHash,
+        password_hash: unlockTargetAccount.passwordHash,
+      });
+    } catch {
+      valid = await verifyPasswordClientFallback(
+        unlockPasswordInput,
+        unlockTargetAccount.passwordHash
+      );
+    }
+
+    if (!valid) {
+      soundEngine.play('error');
+      setAccountNotice('Невірний пароль для обраного акаунта');
+      return;
+    }
+
+    const targetId = unlockTargetAccount.id;
+    const targetNick = unlockTargetAccount.username;
+    setUnlockTargetAccount(null);
+    setUnlockPasswordInput('');
+    await persistAccountsState(accounts, targetId);
+    soundEngine.play('confirm');
+    setAccountNotice(`Увійшли в акаунт: ${targetNick}`);
+  };
+
+  const handleRemoveAccount = async (accId: string) => {
+    if (accounts.length <= 1) {
+      setAccountNotice('Має залишатися хоча б один акаунт');
+      soundEngine.play('error');
+      return;
+    }
+    const filtered = accounts.filter((a) => a.id !== accId);
+    const nextActiveId = activeAccount.id === accId ? filtered[0].id : activeAccount.id;
+    if (unlockTargetAccount?.id === accId) {
+      setUnlockTargetAccount(null);
+      setUnlockPasswordInput('');
+    }
+    await persistAccountsState(filtered, nextActiveId);
+    soundEngine.play('tab');
+    setAccountNotice('Акаунт видалено');
+  };
+
+  const updateActiveAccountSkin = (nextSkinUrl: string, nextModelType: SkinModelType) => {
+    const nextAccounts = accounts.map((acc) =>
+      acc.id === activeAccount.id
+        ? { ...acc, skinUrl: nextSkinUrl, modelType: nextModelType }
+        : acc
+    );
+    void persistAccountsState(nextAccounts, activeAccount.id);
+  };
+
   const navigateTo = (next: ActiveRoute) => {
     soundEngine.play('tab');
     setSettingsNotice(null);
@@ -183,9 +425,12 @@ export default function App() {
 
     const targetVersion = overrideVersion ?? settings.minecraftVersion;
     const clientJarPath = `${settings.gameDir}/versions/${targetVersion}/${targetVersion}.jar`;
+    const defaultMainClass = 'net.minecraft.client.main.Main';
 
     const launchOptions = {
       version: targetVersion,
+      main_class: defaultMainClass,
+      mainClass: defaultMainClass,
       client_jar_path: clientJarPath,
       clientJarPath,
       ram_mb: settings.ramMb,
@@ -301,7 +546,7 @@ export default function App() {
 
   const handleUploadSkinFile = (file: File) => {
     const objectUrl = URL.createObjectURL(file);
-    setSkinUrl(objectUrl);
+    updateActiveAccountSkin(objectUrl, modelType);
   };
 
   return (
@@ -312,30 +557,142 @@ export default function App() {
           gap: 8,
           padding: '10px 22px 0',
           flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
         }}
       >
-        {(
-          [
-            { id: 'home', label: t.navHome },
-            { id: 'downloads', label: t.navDownloads },
-            { id: 'wardrobe', label: t.navWardrobe },
-            { id: 'settings', label: t.navSettings },
-          ] as const
-        ).map((nav) => (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {(
+            [
+              { id: 'home', label: t.navHome },
+              { id: 'downloads', label: t.navDownloads },
+              { id: 'wardrobe', label: t.navWardrobe },
+              { id: 'settings', label: t.navSettings },
+            ] as const
+          ).map((nav) => (
+            <button
+              key={nav.id}
+              type="button"
+              className="chaos-btn"
+              style={{
+                borderColor: route === nav.id ? 'var(--border-accent)' : undefined,
+                background: route === nav.id ? 'rgba(255, 107, 53, 0.18)' : undefined,
+              }}
+              onClick={() => navigateTo(nav.id)}
+            >
+              {nav.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          {accounts.map((acc) => {
+            const isActive = acc.id === activeAccount.id;
+            return (
+              <div key={acc.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  className="chaos-btn"
+                  style={{
+                    borderColor: isActive ? 'var(--border-accent)' : undefined,
+                    background: isActive ? 'rgba(255, 107, 53, 0.18)' : undefined,
+                  }}
+                  onClick={() => handleSelectAccount(acc)}
+                >
+                  {acc.username} {acc.passwordHash ? '🔒' : ''}
+                </button>
+                {accounts.length > 1 && (
+                  <button
+                    type="button"
+                    className="chaos-btn"
+                    title="Видалити акаунт"
+                    onClick={() => {
+                      void handleRemoveAccount(acc.id);
+                    }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <input
+            type="text"
+            className="chaos-input"
+            placeholder="Новий нік"
+            value={newNick}
+            onChange={(e) => setNewNick(e.target.value)}
+            style={{ width: 120 }}
+          />
+          <input
+            type="password"
+            className="chaos-input"
+            placeholder="Пароль (опц.)"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            style={{ width: 130 }}
+          />
           <button
-            key={nav.id}
             type="button"
             className="chaos-btn"
-            style={{
-              borderColor: route === nav.id ? 'var(--border-accent)' : undefined,
-              background: route === nav.id ? 'rgba(255, 107, 53, 0.18)' : undefined,
+            onClick={() => {
+              void handleAddAccount();
             }}
-            onClick={() => navigateTo(nav.id)}
           >
-            {nav.label}
+            + Акаунт
           </button>
-        ))}
+        </div>
       </div>
+
+      {unlockTargetAccount && (
+        <div
+          className="chaos-panel"
+          style={{
+            margin: '8px 22px 0',
+            padding: '10px 16px',
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ fontSize: 13 }}>
+            Пароль для акаунта <strong>{unlockTargetAccount.username}</strong>:
+          </span>
+          <input
+            type="password"
+            className="chaos-input"
+            placeholder="Введіть пароль"
+            value={unlockPasswordInput}
+            onChange={(e) => setUnlockPasswordInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="chaos-btn"
+            onClick={() => {
+              void handleConfirmAccountPassword();
+            }}
+          >
+            Увійти
+          </button>
+          <button
+            type="button"
+            className="chaos-btn"
+            onClick={() => {
+              setUnlockTargetAccount(null);
+              setUnlockPasswordInput('');
+            }}
+          >
+            Скасувати
+          </button>
+        </div>
+      )}
+
+      {accountNotice && (
+        <div style={{ padding: '4px 22px 0', fontSize: 12, color: 'var(--accent-secondary)' }}>
+          {accountNotice}
+        </div>
+      )}
 
       {route === 'home' && (
         <HomeView
@@ -378,10 +735,10 @@ export default function App() {
           skinUrl={skinUrl}
           modelType={modelType}
           onChangeSkinUrl={(url) => {
-            if (url) setSkinUrl(url);
+            if (url) updateActiveAccountSkin(url, modelType);
           }}
           onUploadSkinFile={handleUploadSkinFile}
-          onChangeModelType={(m) => setModelType(m)}
+          onChangeModelType={(m) => updateActiveAccountSkin(skinUrl, m)}
           onBack={() => navigateTo('home')}
         />
       )}
