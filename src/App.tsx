@@ -25,6 +25,18 @@ interface LaunchProgressPayload {
   error?: string | null;
 }
 
+interface PreparedVersionInfo {
+  version_id: string;
+  main_class: string;
+  client_jar_path: string;
+}
+
+interface JavaRuntimeEntry {
+  major_version: number;
+  executable_path: string;
+  label?: string;
+}
+
 export interface LauncherAccount {
   id: string;
   username: string;
@@ -47,7 +59,7 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   resolutionHeight: 720,
   fullscreen: false,
   jvmArgs: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled',
-  gameDir: '.chaoslauncher/instances/default',
+  gameDir: '',
   modsEnabled: true,
   afterLaunchAction: 'hide',
 };
@@ -61,7 +73,7 @@ const DEFAULT_ACCOUNTS: LauncherAccount[] = [
   },
 ];
 
-async function hashPasswordClientFallback(password: string): Promise<string> {
+async function hashPasswordFallback(password: string): Promise<string> {
   const enc = new TextEncoder();
   const saltBytes = crypto.getRandomValues(new Uint8Array(16));
   const saltHex = Array.from(saltBytes)
@@ -74,7 +86,7 @@ async function hashPasswordClientFallback(password: string): Promise<string> {
   return `${saltHex}$${hashHex}`;
 }
 
-async function verifyPasswordClientFallback(password: string, storedHash: string): Promise<boolean> {
+async function verifyPasswordFallback(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split('$');
   if (parts.length !== 2) return false;
   const [saltHex, expectedHex] = parts;
@@ -219,6 +231,19 @@ export default function App() {
       setVersions(allVersions);
     });
 
+    invoke<string>('get_default_game_dir')
+      .then((defaultDir) => {
+        if (defaultDir) {
+          setSettings((prev) => {
+            if (prev.gameDir) return prev;
+            const updated = { ...prev, gameDir: defaultDir };
+            setDraftSettings(updated);
+            return updated;
+          });
+        }
+      })
+      .catch(() => {});
+
     invoke<LauncherSettings | null>('load_launcher_settings')
       .then((loaded) => {
         if (loaded && typeof loaded === 'object') {
@@ -248,11 +273,11 @@ export default function App() {
       })
       .catch(() => {});
 
-    invoke<string[]>('detect_java_runtimes')
-      .then((detected) => {
-        if (Array.isArray(detected) && detected.length > 0) {
-          const merged = Array.from(new Set([...detected, ...JAVA_PRESETS]));
-          setAvailableJava(merged);
+    invoke<JavaRuntimeEntry[]>('get_java_runtimes')
+      .then((runtimes) => {
+        if (Array.isArray(runtimes) && runtimes.length > 0) {
+          const paths = runtimes.map((r) => r.executable_path).filter(Boolean);
+          setAvailableJava(Array.from(new Set([...paths, ...JAVA_PRESETS])));
         }
       })
       .catch(() => {});
@@ -313,7 +338,7 @@ export default function App() {
       try {
         passwordHash = await invoke<string>('hash_account_password', { password: newPassword });
       } catch {
-        passwordHash = await hashPasswordClientFallback(newPassword);
+        passwordHash = await hashPasswordFallback(newPassword);
       }
     }
 
@@ -360,7 +385,7 @@ export default function App() {
         password_hash: unlockTargetAccount.passwordHash,
       });
     } catch {
-      valid = await verifyPasswordClientFallback(
+      valid = await verifyPasswordFallback(
         unlockPasswordInput,
         unlockTargetAccount.passwordHash
       );
@@ -416,40 +441,78 @@ export default function App() {
     setRoute(next);
   };
 
+  const resolveJavaExecutableForLaunch = async (): Promise<string> => {
+    const current = settings.javaPath.trim();
+    if (current && !current.startsWith('Java ')) {
+      return current;
+    }
+
+    const runtimes = await invoke<JavaRuntimeEntry[]>('get_java_runtimes');
+    if (Array.isArray(runtimes) && runtimes.length > 0) {
+      const majorMatch = current.match(/\b(21|17|8)\b/);
+      if (majorMatch) {
+        const desiredMajor = Number(majorMatch[1]);
+        const found = runtimes.find((r) => r.major_version === desiredMajor);
+        if (found?.executable_path) return found.executable_path;
+      }
+      if (runtimes[0]?.executable_path) {
+        return runtimes[0].executable_path;
+      }
+    }
+
+    const majorMatch = current.match(/\b(21|17|8)\b/);
+    const majorToInstall = majorMatch ? Number(majorMatch[1]) : 21;
+    const installed = await invoke<JavaRuntimeEntry>('install_or_select_java', {
+      majorVersion: majorToInstall,
+      major_version: majorToInstall,
+    });
+    return installed.executable_path;
+  };
+
   const handleLaunchMinecraft = async (overrideVersion?: string, serverAddress?: string) => {
     setLaunchError(undefined);
     setLaunchState('downloading');
     setProgressVisible(true);
     setProgressStage(t.launchStates.downloading);
-    setProgressPercent(25);
-
-    const targetVersion = overrideVersion ?? settings.minecraftVersion;
-    const clientJarPath = `${settings.gameDir}/versions/${targetVersion}/${targetVersion}.jar`;
-    const defaultMainClass = 'net.minecraft.client.main.Main';
-
-    const launchOptions = {
-      version: targetVersion,
-      main_class: defaultMainClass,
-      mainClass: defaultMainClass,
-      client_jar_path: clientJarPath,
-      clientJarPath,
-      ram_mb: settings.ramMb,
-      java_path: settings.javaPath,
-      java_executable: settings.javaPath,
-      jvm_args: settings.jvmArgs,
-      game_dir: settings.gameDir,
-      resolution_width: settings.resolutionWidth,
-      resolution_height: settings.resolutionHeight,
-      fullscreen: settings.fullscreen,
-      server_address: serverAddress ?? selectedServer.address,
-      username,
-    };
+    setProgressPercent(20);
 
     try {
-      setProgressPercent(65);
+      const targetVersion = overrideVersion ?? settings.minecraftVersion;
+      const customGameDir = settings.gameDir.trim() ? settings.gameDir.trim() : null;
+      const resolvedGameDir =
+        customGameDir ?? (await invoke<string>('get_default_game_dir'));
+
+      const prepared = await invoke<PreparedVersionInfo>('prepare_minecraft_version', {
+        versionId: targetVersion,
+        version_id: targetVersion,
+        customGameDir,
+        custom_game_dir: customGameDir,
+      });
+
+      setProgressPercent(55);
       setLaunchState('preparing');
       setProgressStage(t.launchStates.preparing);
 
+      const javaExecutable = await resolveJavaExecutableForLaunch();
+      const targetServer = serverAddress ?? selectedServer.address ?? null;
+
+      const launchOptions = {
+        java_executable: javaExecutable,
+        game_dir: resolvedGameDir,
+        client_jar_path: prepared.client_jar_path,
+        main_class: prepared.main_class || 'net.minecraft.client.main.Main',
+        player_name: username,
+        version_id: prepared.version_id || targetVersion,
+        allocated_ram_mb: settings.ramMb,
+        width: settings.resolutionWidth,
+        height: settings.resolutionHeight,
+        fullscreen: settings.fullscreen,
+        jvm_args: settings.jvmArgs,
+        game_args: '',
+        quick_play_server: targetServer,
+      };
+
+      setProgressPercent(85);
       await invoke('launch_minecraft', { options: launchOptions });
 
       setProgressPercent(100);
@@ -467,7 +530,10 @@ export default function App() {
 
   const handleOpenLog = async () => {
     try {
-      await invoke('open_latest_log', { gameDir: settings.gameDir });
+      await invoke('open_latest_log', {
+        customGameDir: settings.gameDir || null,
+        custom_game_dir: settings.gameDir || null,
+      });
     } catch {
       // Фолбек
     }
@@ -498,12 +564,11 @@ export default function App() {
     setDownloadingJavaMajor(majorVersion);
     setSettingsNotice(`Завантаження Java ${majorVersion}...`);
     try {
-      const installedPath = await invoke<string>('download_java', {
+      const entry = await invoke<JavaRuntimeEntry>('install_or_select_java', {
         majorVersion,
         major_version: majorVersion,
-        gameDir: draftSettings.gameDir,
-        game_dir: draftSettings.gameDir,
       });
+      const installedPath = entry.executable_path;
       setAvailableJava((prev) => Array.from(new Set([installedPath, ...prev])));
       const updated = { ...draftSettings, javaPath: installedPath };
       setDraftSettings(updated);
@@ -523,18 +588,9 @@ export default function App() {
     setInstallingId(item.id);
     setDownloadStatus(null);
     try {
-      try {
-        const resMsg = await invoke<string>('install_catalog_item', {
-          item,
-          gameDir: settings.gameDir,
-        });
-        setInstalledIds((prev) => ({ ...prev, [item.id]: true }));
-        setDownloadStatus(resMsg || `Встановлено: ${item.title}`);
-      } catch {
-        const browserMsg = await downloadDirectFromModrinth(item);
-        setInstalledIds((prev) => ({ ...prev, [item.id]: true }));
-        setDownloadStatus(browserMsg);
-      }
+      const browserMsg = await downloadDirectFromModrinth(item);
+      setInstalledIds((prev) => ({ ...prev, [item.id]: true }));
+      setDownloadStatus(browserMsg);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setDownloadStatus(msg);
