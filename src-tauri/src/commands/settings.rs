@@ -54,28 +54,42 @@ fn settings_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .app_data_dir()
         .map_err(|e| e.to_string())?;
 
-    fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&directory)
+        .map_err(|e| format!("Не вдалося створити папку налаштувань: {e}"))?;
 
     Ok(directory.join("settings.json"))
 }
 
-#[tauri::command]
-pub fn load_settings(app: AppHandle) -> Result<LauncherSettings, String> {
-    let path = settings_path(&app)?;
-
+fn read_settings(path: &std::path::Path) -> Result<LauncherSettings, String> {
     if !path.exists() {
-        let settings = LauncherSettings::default();
-        save_to_file(&path, &settings)?;
-        return Ok(settings);
+        return Ok(LauncherSettings::default());
     }
 
-    let contents = fs::read_to_string(&path)
+    let contents = fs::read_to_string(path)
         .map_err(|e| format!("Не вдалося прочитати налаштування: {e}"))?;
 
     let settings: LauncherSettings = serde_json::from_str(&contents)
         .map_err(|e| format!("Помилка формату налаштувань: {e}"))?;
 
     Ok(settings)
+}
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle) -> Result<LauncherSettings, String> {
+    let path = settings_path(&app)?;
+
+    let settings = read_settings(&path)?;
+
+    if !path.exists() {
+        save_to_file(&path, &settings)?;
+    }
+
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn load_settings(app: AppHandle) -> Result<LauncherSettings, String> {
+    get_settings(app)
 }
 
 #[tauri::command]
@@ -93,6 +107,7 @@ pub fn save_settings(
 #[tauri::command]
 pub fn reset_settings(app: AppHandle) -> Result<LauncherSettings, String> {
     let settings = LauncherSettings::default();
+
     let path = settings_path(&app)?;
 
     save_to_file(&path, &settings)?;
@@ -123,7 +138,9 @@ fn validate_settings(settings: &LauncherSettings) -> Result<(), String> {
     }
 
     if !(1024..=32768).contains(&settings.allocated_ram_mb) {
-        return Err("Оперативна пам'ять має бути в межах 1024–32768 МБ".to_string());
+        return Err(
+            "Оперативна пам'ять має бути в межах 1024–32768 МБ".to_string()
+        );
     }
 
     if settings.accent_color.len() != 7
@@ -154,8 +171,29 @@ fn save_to_file(
     fs::write(&temporary_path, contents)
         .map_err(|e| format!("Не вдалося записати налаштування: {e}"))?;
 
-    fs::rename(&temporary_path, path)
-        .map_err(|e| format!("Не вдалося зберегти налаштування: {e}"))?;
+    if path.exists() {
+        let backup_path = path.with_extension("json.backup");
+
+        if backup_path.exists() {
+            fs::remove_file(&backup_path)
+                .map_err(|e| format!("Не вдалося видалити стару резервну копію: {e}"))?;
+        }
+
+        fs::rename(path, &backup_path)
+            .map_err(|e| format!("Не вдалося створити резервну копію: {e}"))?;
+
+        if let Err(error) = fs::rename(&temporary_path, path) {
+            let _ = fs::rename(&backup_path, path);
+            let _ = fs::remove_file(&temporary_path);
+
+            return Err(format!("Не вдалося зберегти налаштування: {error}"));
+        }
+
+        let _ = fs::remove_file(backup_path);
+    } else {
+        fs::rename(&temporary_path, path)
+            .map_err(|e| format!("Не вдалося зберегти налаштування: {e}"))?;
+    }
 
     Ok(())
 }
