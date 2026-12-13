@@ -2,6 +2,8 @@ use crate::minecraft::{
     download_version_metadata,
     fetch_version_details,
     fetch_version_manifest,
+    install_minecraft_version,
+    InstallReport,
     MinecraftVersion,
     MinecraftVersionList,
     VersionMetadata,
@@ -30,12 +32,27 @@ pub async fn download_minecraft_version_metadata(
     app: tauri::AppHandle,
     version_id: String,
 ) -> Result<VersionMetadata, String> {
-    let app_data = app
-        .path()
+    let app_data = app.path()
         .app_data_dir()
         .map_err(|e| e.to_string())?;
 
-    let minecraft_directory = app_data.join("minecraft");
+    download_version_metadata(
+        version_id,
+        app_data.join("minecraft"),
+    ).await
+}
 
-    download_version_metadata(version_id, minecraft_directory).await
+#[tauri::command]
+pub async fn install_minecraft_version(
+    app: tauri::AppHandle,
+    version_id: String,
+) -> Result<InstallReport, String> {
+    let app_data = app.path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?;
+
+    install_minecraft_version(
+        app_data.join("minecraft"),
+        version_id,
+    ).await
 }
