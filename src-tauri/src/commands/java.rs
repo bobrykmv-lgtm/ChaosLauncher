@@ -1,5 +1,5 @@
 use crate::java_manager::{
-    compatibility::get_java_compatibility,
+    compatibility::get_java_compatibility as resolve_java_compatibility,
     detector::{detect_all_java, JavaRuntime},
     installer::install_java,
 };
@@ -22,7 +22,7 @@ fn runtime_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .join("runtimes");
 
     std::fs::create_dir_all(&directory)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("Не вдалося створити папку Java: {e}"))?;
 
     Ok(directory)
 }
@@ -41,6 +41,12 @@ pub async fn install_java_runtime(
     app: AppHandle,
     major: u32,
 ) -> Result<JavaInstallResult, String> {
+    if ![8, 17, 21, 25].contains(&major) {
+        return Err(format!(
+            "Непідтримувана версія Java: {major}"
+        ));
+    }
+
     let directory = runtime_directory(&app)?;
 
     let runtime = install_java(&directory, major).await?;
@@ -55,5 +61,5 @@ pub async fn install_java_runtime(
 pub fn get_java_compatibility(
     minecraft_version: String,
 ) -> Result<crate::java_manager::compatibility::JavaCompatibility, String> {
-    get_java_compatibility(&minecraft_version)
+    resolve_java_compatibility(&minecraft_version)
 }
