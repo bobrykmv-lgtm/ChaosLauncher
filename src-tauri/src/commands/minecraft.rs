@@ -2,7 +2,7 @@ use crate::minecraft::{
     download_version_metadata,
     fetch_version_details,
     fetch_version_manifest,
-    install_minecraft_version,
+    install_minecraft_version as install_version,
     InstallReport,
     MinecraftVersion,
     MinecraftVersionList,
@@ -51,7 +51,7 @@ pub async fn install_minecraft_version(
         .app_data_dir()
         .map_err(|e| e.to_string())?;
 
-    install_minecraft_version(
+    install_version(
         app_data.join("minecraft"),
         version_id,
     ).await
