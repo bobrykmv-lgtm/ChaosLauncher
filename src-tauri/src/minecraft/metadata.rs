@@ -12,12 +12,13 @@ pub struct VersionMetadata {
     #[serde(rename = "type")]
     pub version_type: String,
 
+    #[serde(rename = "mainClass")]
     pub main_class: String,
 
     #[serde(default)]
     pub assets: String,
 
-    #[serde(default)]
+    #[serde(default, rename = "assetIndex")]
     pub asset_index: Option<AssetIndex>,
 
     #[serde(default)]
@@ -29,10 +30,10 @@ pub struct VersionMetadata {
     #[serde(default)]
     pub arguments: Option<GameArguments>,
 
-    #[serde(default)]
+    #[serde(default, rename = "minecraftArguments")]
     pub minecraft_arguments: Option<String>,
 
-    #[serde(default)]
+    #[serde(default, rename = "javaVersion")]
     pub java_version: Option<JavaVersionInfo>,
 }
 
@@ -41,7 +42,10 @@ pub struct AssetIndex {
     pub id: String,
     pub sha1: String,
     pub size: u64,
+
+    #[serde(default)]
     pub total_size: Option<u64>,
+
     pub url: String,
 }
 
@@ -56,6 +60,9 @@ pub struct DownloadInfo {
     pub sha1: String,
     pub size: u64,
     pub url: String,
+
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +96,7 @@ pub struct GameArguments {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JavaVersionInfo {
     pub component: String,
+
     #[serde(rename = "majorVersion")]
     pub major_version: u32,
 }
@@ -107,11 +115,7 @@ fn validate_mojang_url(url: &str) -> Result<(), String> {
         return Err("Дозволені лише HTTPS-посилання".to_string());
     }
 
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "У посиланні відсутній хост".to_string())?;
-
-    if host != "piston-meta.mojang.com" {
+    if parsed.host_str() != Some("piston-meta.mojang.com") {
         return Err("Невідоме джерело метаданих".to_string());
     }
 
@@ -132,8 +136,7 @@ pub async fn download_version_metadata(
 
     let manifest = fetch_version_manifest().await?;
 
-    let version = manifest
-        .versions
+    let version = manifest.versions
         .into_iter()
         .find(|v| v.id == version_id)
         .ok_or_else(|| format!("Версію {version_id} не знайдено"))?;
@@ -146,49 +149,44 @@ pub async fn download_version_metadata(
         .build()
         .map_err(|e| e.to_string())?;
 
-    let response = client
-        .get(&version.url)
+    let response = client.get(&version.url)
         .send()
         .await
         .map_err(|e| format!("Помилка завантаження метаданих: {e}"))?;
 
     if !response.status().is_success() {
-        return Err(format!(
-            "Mojang повернув HTTP {}",
-            response.status()
-        ));
+        return Err(format!("Mojang повернув HTTP {}", response.status()));
     }
 
-    let bytes = response
-        .bytes()
+    let bytes = response.bytes()
         .await
-        .map_err(|e| format!("Помилка читання відповіді: {e}"))?;
+        .map_err(|e| e.to_string())?;
 
     if !version.sha1.is_empty() {
-        let actual_sha1 = calculate_sha1(&bytes);
+        let actual = calculate_sha1(&bytes);
 
-        if !actual_sha1.eq_ignore_ascii_case(&version.sha1) {
+        if !actual.eq_ignore_ascii_case(&version.sha1) {
             return Err("SHA-1 метаданих не збігається".to_string());
         }
     }
 
     let metadata: VersionMetadata = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Некоректний JSON версії: {e}"))?;
+        .map_err(|e| format!("Помилка JSON: {e}"))?;
 
     if metadata.id != version_id {
-        return Err("Ідентифікатор версії у JSON не збігається".to_string());
+        return Err("Ідентифікатор версії не збігається".to_string());
     }
 
-    let version_directory = minecraft_directory
+    let directory = minecraft_directory
         .join("versions")
         .join(&version_id);
 
-    fs::create_dir_all(&version_directory)
+    fs::create_dir_all(&directory)
         .await
         .map_err(|e| e.to_string())?;
 
-    let destination = version_directory.join(format!("{version_id}.json"));
-    let temporary = version_directory.join(format!("{version_id}.json.tmp"));
+    let destination = directory.join(format!("{version_id}.json"));
+    let temporary = directory.join(format!("{version_id}.json.tmp"));
 
     fs::write(&temporary, &bytes)
         .await
@@ -203,13 +201,26 @@ async fn replace_file(
     temporary: &Path,
     destination: &Path,
 ) -> Result<(), String> {
-    if destination.exists() {
-        fs::remove_file(destination)
+    let backup = destination.with_extension("json.backup");
+    let had_original = destination.exists();
+
+    if had_original {
+        fs::rename(destination, &backup)
             .await
-            .map_err(|e| format!("Не вдалося замінити файл: {e}"))?;
+            .map_err(|e| e.to_string())?;
     }
 
-    fs::rename(temporary, destination)
-        .await
-        .map_err(|e| format!("Не вдалося зберегти метадані: {e}"))
+    if let Err(error) = fs::rename(temporary, destination).await {
+        if had_original {
+            let _ = fs::rename(&backup, destination).await;
+        }
+
+        return Err(error.to_string());
+    }
+
+    if had_original {
+        let _ = fs::remove_file(backup).await;
+    }
+
+    Ok(())
 }
