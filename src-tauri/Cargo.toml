@@ -1,7 +1,7 @@
 [package]
 name = "chaos-launcher"
 version = "0.2.0"
-description = "ChaosLauncher - Minecraft Java Edition Launcher"
+description = "ChaosLauncher — Minecraft Java Edition Launcher"
 authors = ["MCG Games"]
 edition = "2021"
 
@@ -13,28 +13,63 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Tauri
 tauri = { version = "2", features = [] }
 
+# Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Error handling
 thiserror = "2"
+
+# Application directories
 directories = "6"
 
+# Async runtime
 tokio = { version = "1", features = [
-    "fs",
-    "io-util",
+    "rt-multi-thread",
     "macros",
     "process",
-    "rt-multi-thread",
-    "sync",
-    "time"
+    "fs",
+    "io-util",
+    "time",
+    "sync"
 ] }
 
-reqwest = { version = "0.12", features = [
+# HTTP client
+reqwest = { version = "0.12", default-features = false, features = [
     "json",
     "stream",
     "rustls-tls"
-], default-features = false }
+] }
 
+# Hashing
 sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+
+# Archive extraction
+zip = "2"
+flate2 = "1"
+tar = "0.4"
+
+# UUID generation
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# URL handling
+url = "2"
+
+# Random values
+rand = "0.8"
+
+# System information
+sysinfo = "0.33"
+
+# File utilities
+walkdir = "2"
+tempfile = "3"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
