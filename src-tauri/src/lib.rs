@@ -32,7 +32,8 @@ pub fn run() {
             commands::java::detect_java_runtimes,
             commands::java::install_java_runtime,
             commands::java::get_java_compatibility,
-
+            
+            commands::minecraft::install_minecraft_version,
             commands::minecraft::get_minecraft_versions,
             commands::minecraft::get_minecraft_version_details
         ])
