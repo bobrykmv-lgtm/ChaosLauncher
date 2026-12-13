@@ -33,6 +33,23 @@ pub fn get_app_data_dir(app: AppHandle) -> Result<String, String> {
         .app_data_dir()
         .map_err(|error| error.to_string())?;
 
+    std::fs::create_dir_all(&path)
+        .map_err(|error| error.to_string())?;
+
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_default_game_dir(app: AppHandle) -> Result<String, String> {
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("minecraft");
+
+    std::fs::create_dir_all(&path)
+        .map_err(|error| error.to_string())?;
+
     Ok(path.to_string_lossy().to_string())
 }
 
